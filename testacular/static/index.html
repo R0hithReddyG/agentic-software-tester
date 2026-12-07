@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Mr. Testacular - Agentic Software Tester</title>
+  <script src="https://cdn.jsdelivr.net/npm/marked@12/marked.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/dompurify@3/dist/purify.min.js"></script>
+  <style>
+    :root { --bg:#0f1115; --panel:#171a21; --line:#2a2f3a; --text:#e6e8ee; --muted:#9aa3b2;
+            --accent:#6ea8fe; --ok:#3fb950; --bad:#f85149; }
+    * { box-sizing: border-box; }
+    body { margin:0; font:15px/1.55 system-ui,-apple-system,"Segoe UI",sans-serif;
+           background:var(--bg); color:var(--text); }
+    main { max-width: 960px; margin: 0 auto; padding: 32px 20px 64px; }
+    h1 { margin: 0 0 4px; font-size: 26px; }
+    .sub { color: var(--muted); margin: 0 0 24px; }
+    form { display:flex; gap:12px; align-items:center; flex-wrap:wrap; padding:16px;
+           background:var(--panel); border:1px solid var(--line); border-radius:10px; }
+    input[type=file] { flex:1; color: var(--muted); }
+    button { background:var(--accent); color:#0b1020; border:0; border-radius:8px;
+             padding:10px 18px; font-weight:600; cursor:pointer; }
+    button:disabled { opacity:.5; cursor:wait; }
+    #status { margin:16px 0; color:var(--muted); min-height:1.5em; }
+    .badge { display:inline-block; padding:2px 10px; border-radius:999px; font-weight:600; }
+    .passed { background:rgba(63,185,80,.15); color:var(--ok); }
+    .failed { background:rgba(248,81,73,.15); color:var(--bad); }
+    details { background:var(--panel); border:1px solid var(--line); border-radius:10px;
+              margin:12px 0; padding:0 16px; }
+    summary { cursor:pointer; padding:14px 0; font-weight:600; }
+    .md { padding-bottom:12px; overflow-x:auto; }
+    pre { background:#0b0d12; border:1px solid var(--line); border-radius:8px; padding:12px;
+          overflow-x:auto; font-size:13px; }
+    code { font-family: ui-monospace, Consolas, monospace; }
+    table { border-collapse: collapse; } th, td { border:1px solid var(--line); padding:4px 10px; }
+    a { color: var(--accent); }
+  </style>
+</head>
+<body>
+<main>
+  <h1>🧪 Mr. Testacular</h1>
+  <p class="sub">Upload a source file or a zipped project. AI agents write unit tests, run them,
+    repair broken tests, and explain the results.</p>
+
+  <form id="form">
+    <input type="file" id="file" name="file" required>
+    <button id="go" type="submit">Run tests</button>
+  </form>
+  <div id="status"></div>
+  <div id="result"></div>
+</main>
+<script>
+  const form = document.getElementById("form");
+  const statusEl = document.getElementById("status");
+  const resultEl = document.getElementById("result");
+  const button = document.getElementById("go");
+
+  const render = (md) => DOMPurify.sanitize(marked.parse(md || ""));
+
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const file = document.getElementById("file").files[0];
+    if (!file) return;
+    const body = new FormData();
+    body.append("file", file);
+    button.disabled = true;
+    resultEl.innerHTML = "";
+    const started = Date.now();
+    const timer = setInterval(() => {
+      statusEl.textContent = `Agents at work… ${Math.round((Date.now() - started) / 1000)}s`;
+    }, 500);
+    try {
+      const response = await fetch("/test-project/", { method: "POST", body });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.detail || response.statusText);
+      statusEl.innerHTML = "";
+      const badge = document.createElement("span");
+      badge.className = `badge ${data.status}`;
+      badge.textContent = data.status === "passed" ? "All tests passed" : "Failures found";
+      statusEl.append(badge, ` ${data.language} · ${data.attempts} attempt(s) · ${data.analysed_at}`);
+      for (const stage of Object.values(data.stages)) {
+        const details = document.createElement("details");
+        details.open = stage.title.includes("Report") || stage.title.includes("Suggestions");
+        const summary = document.createElement("summary");
+        summary.textContent = stage.title;
+        const content = document.createElement("div");
+        content.className = "md";
+        content.innerHTML = render(stage.content);
+        details.append(summary, content);
+        resultEl.append(details);
+      }
+    } catch (error) {
+      statusEl.textContent = `Error: ${error.message}`;
+    } finally {
+      clearInterval(timer);
+      button.disabled = false;
+    }
+  });
+</script>
+</body>
+</html>

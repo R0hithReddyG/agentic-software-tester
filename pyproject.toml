@@ -1,0 +1,47 @@
+[project]
+name = "mr-testacular"
+version = "0.2.0"
+description = "Agentic software tester: upload a project, and a LangGraph agent writes, runs, self-repairs and analyses its unit tests."
+readme = "README.md"
+license = { file = "LICENSE" }
+authors = [{ name = "R0hithReddyG" }]
+requires-python = ">=3.13"
+dependencies = [
+    "fastapi>=0.117.1",
+    "langchain-core>=0.3.76",
+    "langchain-google-genai>=2.1.12",
+    "langgraph>=0.6.7",
+    "pydantic>=2.11.9",
+    "python-dotenv>=1.1.1",
+    "python-multipart>=0.0.20",
+    "uvicorn>=0.36.0",
+]
+
+[project.scripts]
+testacular = "testacular.cli:main"
+
+[dependency-groups]
+dev = [
+    "httpx>=0.28.1",
+    "pytest>=8.4.2",
+    "ruff>=0.13.0",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["testacular"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 110
+target-version = "py313"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP"]
+# FastAPI declares parameters as `file: UploadFile = File(...)`.
+ignore = ["B008"]

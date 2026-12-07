@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import shutil
 import uuid
@@ -10,11 +11,11 @@ from pathlib import Path
 
 from fastapi import FastAPI, File, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, StreamingResponse
 
 from . import __version__
 from .config import get_settings
-from .graph import run_pipeline
+from .graph import iter_pipeline, run_pipeline
 from .llm import LLMConfigError
 from .project_loader import ProjectLoadError
 from .report import format_response
@@ -75,12 +76,15 @@ def _save_upload(upload: UploadFile, destination: Path, max_bytes: int) -> None:
             out.write(chunk)
 
 
-# A plain `def` endpoint runs in FastAPI's thread pool, so the long-running workflow does not
-# block the event loop (the original async endpoint froze the whole server during a run).
-@api.post("/test-project/")
-def test_project_endpoint(file: UploadFile = File(...)):
-    """Upload a zipped project or a single code file and run the testing workflow."""
+def _accept_upload(file: UploadFile) -> tuple[str, Path, Path]:
+    """Validate and save an upload. Returns (filename, session_dir, saved_path)."""
     current = get_settings()
+    if not current.llm_api_key:
+        raise HTTPException(
+            status_code=503,
+            detail="No LLM API key found. Copy .env.example to .env and set GOOGLE_API_KEY "
+            "or OPENROUTER_API_KEY, then restart the server.",
+        )
     # Never trust the client's filename: strip any directory components.
     filename = os.path.basename((file.filename or "").replace("\\", "/"))
     if not filename or "." not in filename:
@@ -90,9 +94,26 @@ def test_project_endpoint(file: UploadFile = File(...)):
     upload_dir = session_dir / "upload"
     upload_dir.mkdir(parents=True)
     upload_path = upload_dir / filename
-
     try:
         _save_upload(file, upload_path, current.max_upload_mb * 1024 * 1024)
+    except BaseException:
+        shutil.rmtree(session_dir, ignore_errors=True)
+        raise
+    return filename, session_dir, upload_path
+
+
+def _cleanup(session_dir: Path) -> None:
+    if not get_settings().keep_artifacts:
+        shutil.rmtree(session_dir, ignore_errors=True)
+
+
+# Plain `def` endpoints run in FastAPI's thread pool, so the long-running workflow does not
+# block the event loop (the original async endpoint froze the whole server during a run).
+@api.post("/test-project/")
+def test_project_endpoint(file: UploadFile = File(...)):
+    """Upload a zipped project or a single code file; returns the full result when done."""
+    filename, session_dir, upload_path = _accept_upload(file)
+    try:
         final_state = run_pipeline(upload_path, workspace_dir=session_dir / "work")
         return format_response(final_state, filename)
     except ProjectLoadError as exc:
@@ -100,8 +121,36 @@ def test_project_endpoint(file: UploadFile = File(...)):
     except LLMConfigError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     finally:
-        if not current.keep_artifacts:
-            shutil.rmtree(session_dir, ignore_errors=True)
+        _cleanup(session_dir)
+
+
+@api.post("/test-project/stream")
+def test_project_stream(file: UploadFile = File(...)):
+    """Same as /test-project/, but streams progress as newline-delimited JSON.
+
+    Lines look like {"type": "start" | "done", "step", "label", "elapsed"}; the last line is
+    {"type": "result", "data": <same body as /test-project/>} or {"type": "error", "detail"}.
+    """
+    filename, session_dir, upload_path = _accept_upload(file)
+
+    def events():
+        try:
+            for event in iter_pipeline(upload_path, workspace_dir=session_dir / "work"):
+                if event["type"] == "result":
+                    event = {"type": "result", "data": format_response(event["state"], filename)}
+                yield json.dumps(event, ensure_ascii=False) + "\n"
+        except (ProjectLoadError, LLMConfigError) as exc:
+            yield json.dumps({"type": "error", "detail": str(exc)}) + "\n"
+        except Exception as exc:  # the HTTP status is already sent; report in-band
+            yield json.dumps({"type": "error", "detail": f"Unexpected error: {exc}"}) + "\n"
+        finally:
+            _cleanup(session_dir)
+
+    return StreamingResponse(
+        events(),
+        media_type="application/x-ndjson",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
 
 
 def run() -> None:

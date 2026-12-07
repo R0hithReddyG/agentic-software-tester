@@ -76,6 +76,10 @@ curl -F "file=@calc.py" http://127.0.0.1:8000/test-project/
 Interactive docs: http://127.0.0.1:8000/docs. The response contains `status`, `language`,
 `attempts`, a `stages` object (one markdown block per stage) and `full_markdown`.
 
+For live progress, `POST /test-project/stream` takes the same upload and returns
+newline-delimited JSON: one `start` / `done` event per agent step, then a final `result` event
+with the same body (the web UI uses this).
+
 ## Configuration
 
 All settings are environment variables (see [`.env.example`](.env.example)).
@@ -140,6 +144,9 @@ tests/
   instead of a crash.
 - **Server.** The workflow no longer blocks the event loop; real analysis timestamp; configurable
   model and CORS; `/health` reports configuration.
+- **Speed.** About 2.5× faster end to end (≈110 s → ≈40 s on a small file with a free model):
+  the summary agents run with the model's hidden "thinking" switched off, and the report and
+  suggestion agents run in parallel. The web UI shows each step live.
 - **New:** web UI, CLI, test suite, CI on Linux and Windows.
 
 ## License

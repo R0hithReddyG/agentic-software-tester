@@ -36,7 +36,7 @@ class FakeLLM:
         self.verdicts = list(verdicts)
         self.text_calls = []
 
-    def structured(self, system, human, model_cls, temperature=0.0, attempts=2):
+    def structured(self, system, human, model_cls, temperature=0.0, attempts=2, **kwargs):
         if model_cls is TestPlan:
             return self.plans.pop(0)
         if model_cls is TriageDecision:
@@ -44,7 +44,7 @@ class FakeLLM:
             return TriageDecision(verdict=verdict, reasoning="r", feedback="fix the syntax")
         raise AssertionError(model_cls)
 
-    def text(self, system, human, temperature=0.0):
+    def text(self, system, human, temperature=0.0, **kwargs):
         self.text_calls.append(system)
         return "LLM TEXT"
 
@@ -113,3 +113,43 @@ def test_generation_failure_is_reported_not_raised(monkeypatch, project):
     assert state["test_plan"] is None
     assert any("garbage" in e for e in state["errors"])
     assert format_response(state, "calc.py")["status"] == "failed"
+
+
+def test_progress_events_and_parallel_finish(monkeypatch, project):
+    from testacular.graph import iter_pipeline
+
+    fake = FakeLLM([plan(BUG_FINDING_TESTS)], ["source_bugs"])
+    install(monkeypatch, fake)
+
+    events = list(iter_pipeline(project))
+
+    steps = [(e["type"], e["step"]) for e in events if e["type"] in ("start", "done")]
+    assert steps[:2] == [("start", "load_project"), ("done", "load_project")]
+    # Report and suggestions both start before either finishes: they run in parallel.
+    tail = steps[-4:]
+    assert {s for _, s in tail} == {"analyze", "suggest"}
+    assert [t for t, _ in tail[:2]] == ["start", "start"]
+    assert events[-1]["type"] == "result"
+    final = events[-1]["state"]
+    assert final["report"] == "LLM TEXT" and final["suggestions"] == "LLM TEXT"
+
+
+def test_summary_agents_use_fast_mode(monkeypatch, project):
+    calls = []
+    fake = FakeLLM([plan(BUG_FINDING_TESTS)], ["source_bugs"])
+
+    def structured(system, human, model_cls, temperature=0.0, attempts=2, fast=False):
+        calls.append((model_cls.__name__, fast))
+        return fake.structured(system, human, model_cls)
+
+    def text(system, human, temperature=0.0, fast=False):
+        calls.append(("text", fast))
+        return "LLM TEXT"
+
+    monkeypatch.setattr(llm, "invoke_structured", structured)
+    monkeypatch.setattr(llm, "invoke_text", text)
+    run_pipeline(project)
+
+    assert ("TestPlan", False) in calls  # test writing keeps full reasoning
+    assert ("TriageDecision", True) in calls
+    assert calls.count(("text", True)) == 2  # report + suggestions

@@ -21,7 +21,12 @@ class StructuredOutputError(RuntimeError):
     """Raised when the LLM keeps returning output that does not match the schema."""
 
 
-def get_chat_model(temperature: float = 0.0):
+def get_chat_model(temperature: float = 0.0, *, fast: bool = False):
+    """Build the chat model. `fast=True` turns the model's hidden "thinking" off.
+
+    Thinking helps when writing tests, but for short summaries it only adds latency
+    (measured: an analysis call went from ~18 s to ~2.5 s with thinking off).
+    """
     settings = get_settings()
     if not settings.llm_api_key:
         raise LLMConfigError(
@@ -40,6 +45,7 @@ def get_chat_model(temperature: float = 0.0):
             base_url=OPENROUTER_BASE_URL,
             max_retries=settings.llm_max_retries,
             default_headers={"X-Title": "Mr. Testacular"},
+            extra_body={"reasoning": {"enabled": False}} if fast else None,
         )
 
     from langchain_google_genai import ChatGoogleGenerativeAI
@@ -49,6 +55,7 @@ def get_chat_model(temperature: float = 0.0):
         temperature=temperature,
         api_key=settings.llm_api_key,
         max_retries=settings.llm_max_retries,
+        **({"thinking_budget": 0} if fast else {}),
     )
 
 
@@ -67,14 +74,21 @@ def content_to_text(content) -> str:
     return str(content)
 
 
-def invoke_text(system: str, human: str, temperature: float = 0.0) -> str:
+def invoke_text(system: str, human: str, temperature: float = 0.0, *, fast: bool = False) -> str:
     """Send one system + human message pair and return the reply as plain text.
 
     Messages are built directly (not via prompt templates), so curly braces in user
     source code can never be mistaken for template variables.
     """
-    model = get_chat_model(temperature)
-    response = model.invoke([SystemMessage(content=system), HumanMessage(content=human)])
+    messages = [SystemMessage(content=system), HumanMessage(content=human)]
+    try:
+        response = get_chat_model(temperature, fast=fast).invoke(messages)
+    except Exception as exc:
+        # Some models cannot switch thinking off; fall back to their default.
+        message = str(exc).lower()
+        if not fast or not ("reason" in message or "think" in message):
+            raise
+        response = get_chat_model(temperature).invoke(messages)
     return content_to_text(response.content).strip()
 
 
@@ -105,6 +119,8 @@ def invoke_structured[T: BaseModel](
     model_cls: type[T],
     temperature: float = 0.0,
     attempts: int = 2,
+    *,
+    fast: bool = False,
 ) -> T:
     """Ask for JSON matching `model_cls`; on a parse/validation error, retry with the error."""
     schema = json.dumps(model_cls.model_json_schema(), indent=2)
@@ -115,7 +131,7 @@ def invoke_structured[T: BaseModel](
     prompt = human
     last_error: Exception | None = None
     for _ in range(max(1, attempts)):
-        text = invoke_text(system, prompt, temperature)
+        text = invoke_text(system, prompt, temperature, fast=fast)
         try:
             return model_cls.model_validate(extract_json(text))
         except (ValueError, ValidationError) as exc:

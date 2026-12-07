@@ -31,7 +31,7 @@ def test_invoke_structured_retries_after_bad_output(monkeypatch):
     ])
     prompts = []
 
-    def fake_invoke_text(system, human, temperature=0.0):
+    def fake_invoke_text(system, human, temperature=0.0, **kwargs):
         prompts.append(human)
         return next(replies)
 

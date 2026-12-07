@@ -96,7 +96,7 @@ ANALYZER_SYSTEM = """You are a test analysis expert. Summarise a test run as a c
 Be concise."""
 
 SUGGESTIONS_SYSTEM = """You are a senior software developer and mentor. Based on the source code,
-the generated tests and the test report, give actionable suggestions in markdown:
+the generated tests and the test execution log, give actionable suggestions in markdown:
 - For each real failure: the likely root cause in the source code and a concrete fix
   (with a short code snippet).
 - If the run could not execute, explain how to set up the environment.
@@ -216,7 +216,7 @@ def triage_node(state: AgentState) -> dict:
         f"\n\nExecution log:\n{truncate_middle(state.get('execution_results', ''), 15_000)}"
     )
     try:
-        decision = llm.invoke_structured(TRIAGE_SYSTEM, human, TriageDecision)
+        decision = llm.invoke_structured(TRIAGE_SYSTEM, human, TriageDecision, fast=True)
     except Exception as exc:
         triage = {"verdict": "unknown", "reasoning": f"Triage failed: {exc}", "feedback": ""}
     else:
@@ -240,14 +240,17 @@ def analyze_report_node(state: AgentState) -> dict:
         f"Final execution log:\n{state.get('execution_results', '')}"
     )
     try:
-        report = llm.invoke_text(ANALYZER_SYSTEM, human)
+        report = llm.invoke_text(ANALYZER_SYSTEM, human, fast=True)
     except Exception as exc:
         report = _fallback_report(state, exc)
     return {"report": report}
 
 
 def generate_suggestions_node(state: AgentState) -> dict:
-    """Agent 6: suggest fixes for failures and general improvements."""
+    """Agent 6: suggest fixes for failures and general improvements.
+
+    Works from the raw log rather than the report, so it runs in parallel with Agent 5.
+    """
     execution = state.get("execution") or {}
     if execution.get("passed"):
         return {
@@ -258,10 +261,11 @@ def generate_suggestions_node(state: AgentState) -> dict:
         f"Source code:\n{state['project_context']}\n\n"
         f"Generated tests:\n{_plan_files_markdown(state.get('test_plan'))}\n\n"
         f"Triage: {json.dumps(state.get('triage'))}\n\n"
-        f"Test report:\n{state.get('report', '')}"
+        f"Workflow errors: {json.dumps(state.get('errors', []))}\n\n"
+        f"Execution log:\n{truncate_middle(state.get('execution_results', ''), 15_000)}"
     )
     try:
-        suggestions = llm.invoke_text(SUGGESTIONS_SYSTEM, human, temperature=0.4)
+        suggestions = llm.invoke_text(SUGGESTIONS_SYSTEM, human, temperature=0.4, fast=True)
     except Exception as exc:
         suggestions = f"*Suggestions could not be generated: {exc}*"
     return {"suggestions": suggestions}

@@ -34,6 +34,15 @@
     code { font-family: ui-monospace, Consolas, monospace; }
     table { border-collapse: collapse; } th, td { border:1px solid var(--line); padding:4px 10px; }
     a { color: var(--accent); }
+    #steps { list-style:none; padding:0; margin:12px 0; }
+    #steps li { display:flex; gap:10px; align-items:center; padding:6px 0; color:var(--muted); }
+    #steps li.running { color:var(--text); }
+    #steps li.done { color:var(--text); }
+    #steps .icon { width:18px; text-align:center; }
+    #steps .time { margin-left:auto; font-variant-numeric:tabular-nums; color:var(--muted); }
+    .spin { display:inline-block; width:12px; height:12px; border:2px solid var(--line);
+            border-top-color:var(--accent); border-radius:50%; animation:spin .8s linear infinite; }
+    @keyframes spin { to { transform:rotate(360deg); } }
   </style>
 </head>
 <body>
@@ -47,6 +56,7 @@
     <button id="go" type="submit">Run tests</button>
   </form>
   <div id="status"></div>
+  <ul id="steps"></ul>
   <div id="result"></div>
 </main>
 <script>
@@ -67,6 +77,48 @@
       '<a href="http://127.0.0.1:8000">http://127.0.0.1:8000</a> instead.';
   }
 
+  const stepsEl = document.getElementById("steps");
+  const stepRows = new Map();  // step name -> {li, startedAt}
+
+  function stepRow(event) {
+    // A step can run more than once (self-repair loop): give each run its own row.
+    const key = `${event.step}#${[...stepRows.keys()].filter(k => k.startsWith(event.step + "#")).length}`;
+    const li = document.createElement("li");
+    li.innerHTML = '<span class="icon"><span class="spin"></span></span><span class="label"></span><span class="time"></span>';
+    li.querySelector(".label").textContent = event.label;
+    li.className = "running";
+    stepsEl.append(li);
+    stepRows.set(key, { li, step: event.step, startedAt: event.elapsed, finished: false });
+  }
+
+  function finishStep(event) {
+    const row = [...stepRows.values()].find(r => r.step === event.step && !r.finished);
+    if (!row) return;
+    row.finished = true;
+    row.li.className = "done";
+    row.li.querySelector(".icon").textContent = "✓";
+    row.li.querySelector(".time").textContent = `${(event.elapsed - row.startedAt).toFixed(1)}s`;
+  }
+
+  function showResult(data) {
+    statusEl.innerHTML = "";
+    const badge = document.createElement("span");
+    badge.className = `badge ${data.status}`;
+    badge.textContent = data.status === "passed" ? "All tests passed" : "Failures found";
+    statusEl.append(badge, ` ${data.language} · ${data.attempts} attempt(s) · ${data.analysed_at}`);
+    for (const stage of Object.values(data.stages)) {
+      const details = document.createElement("details");
+      details.open = stage.title.includes("Report") || stage.title.includes("Suggestions");
+      const summary = document.createElement("summary");
+      summary.textContent = stage.title;
+      const content = document.createElement("div");
+      content.className = "md";
+      content.innerHTML = render(stage.content);
+      details.append(summary, content);
+      resultEl.append(details);
+    }
+  }
+
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
     const file = document.getElementById("file").files[0];
@@ -75,34 +127,56 @@
     body.append("file", file);
     button.disabled = true;
     resultEl.innerHTML = "";
+    stepsEl.innerHTML = "";
+    stepRows.clear();
     const started = Date.now();
-    const timer = setInterval(() => {
-      statusEl.textContent = `Agents at work… ${Math.round((Date.now() - started) / 1000)}s`;
-    }, 500);
+    let finished = false;
+    const tick = () => {
+      if (!finished) statusEl.textContent = `Agents at work… ${Math.round((Date.now() - started) / 1000)}s`;
+    };
+    tick();
+    const timer = setInterval(tick, 500);
     try {
-      const response = await fetch("/test-project/", { method: "POST", body });
-      const raw = await response.text();
-      let data;
-      try { data = JSON.parse(raw); } catch { data = { detail: raw }; }
-      if (!response.ok) throw new Error(data.detail || `HTTP ${response.status}`);
-      statusEl.innerHTML = "";
-      const badge = document.createElement("span");
-      badge.className = `badge ${data.status}`;
-      badge.textContent = data.status === "passed" ? "All tests passed" : "Failures found";
-      statusEl.append(badge, ` ${data.language} · ${data.attempts} attempt(s) · ${data.analysed_at}`);
-      for (const stage of Object.values(data.stages)) {
-        const details = document.createElement("details");
-        details.open = stage.title.includes("Report") || stage.title.includes("Suggestions");
-        const summary = document.createElement("summary");
-        summary.textContent = stage.title;
-        const content = document.createElement("div");
-        content.className = "md";
-        content.innerHTML = render(stage.content);
-        details.append(summary, content);
-        resultEl.append(details);
+      const response = await fetch("/test-project/stream", { method: "POST", body });
+      if (!response.ok) {
+        const raw = await response.text();
+        let data;
+        try { data = JSON.parse(raw); } catch { data = { detail: raw }; }
+        throw new Error(data.detail || `HTTP ${response.status}`);
       }
+      // The server sends one JSON object per line as each agent starts and finishes.
+      const reader = response.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = "";
+      let gotResult = false;
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        let newline;
+        while ((newline = buffer.indexOf("\n")) >= 0) {
+          const line = buffer.slice(0, newline).trim();
+          buffer = buffer.slice(newline + 1);
+          if (!line) continue;
+          const msg = JSON.parse(line);
+          if (msg.type === "start") stepRow(msg);
+          else if (msg.type === "done") finishStep(msg);
+          else if (msg.type === "error") throw new Error(msg.detail);
+          else if (msg.type === "result") {
+            finished = true;
+            gotResult = true;
+            showResult(msg.data);
+            statusEl.append(` · total ${Math.round((Date.now() - started) / 1000)}s`);
+          }
+        }
+      }
+      if (!gotResult) throw new Error("The server closed the connection before finishing.");
     } catch (error) {
+      finished = true;
       statusEl.textContent = `Error: ${error.message}`;
+      for (const row of stepRows.values()) {
+        if (!row.finished) { row.li.className = ""; row.li.querySelector(".icon").textContent = "✗"; }
+      }
     } finally {
       clearInterval(timer);
       button.disabled = false;

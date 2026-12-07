@@ -21,11 +21,12 @@ class StructuredOutputError(RuntimeError):
     """Raised when the LLM keeps returning output that does not match the schema."""
 
 
-def get_chat_model(temperature: float = 0.0, *, fast: bool = False):
+def get_chat_model(temperature: float = 0.0, *, fast: bool = False, json_mode: bool = False):
     """Build the chat model. `fast=True` turns the model's hidden "thinking" off.
 
     Thinking helps when writing tests, but for short summaries it only adds latency
     (measured: an analysis call went from ~18 s to ~2.5 s with thinking off).
+    `json_mode=True` asks the provider to return a JSON object only.
     """
     settings = get_settings()
     if not settings.llm_api_key:
@@ -38,15 +39,16 @@ def get_chat_model(temperature: float = 0.0, *, fast: bool = False):
     if settings.llm_provider == "openrouter":
         from langchain_openai import ChatOpenAI
 
-        return ChatOpenAI(
+        model = ChatOpenAI(
             model=settings.llm_model,
             temperature=temperature,
             api_key=settings.llm_api_key,
             base_url=OPENROUTER_BASE_URL,
             max_retries=settings.llm_max_retries,
-            default_headers={"X-Title": "Mr. Testacular"},
+            default_headers={"X-Title": "Agentic Software Tester"},
             extra_body={"reasoning": {"enabled": False}} if fast else None,
         )
+        return model.bind(response_format={"type": "json_object"}) if json_mode else model
 
     from langchain_google_genai import ChatGoogleGenerativeAI
 
@@ -56,7 +58,15 @@ def get_chat_model(temperature: float = 0.0, *, fast: bool = False):
         api_key=settings.llm_api_key,
         max_retries=settings.llm_max_retries,
         **({"thinking_budget": 0} if fast else {}),
+        **({"response_mime_type": "application/json"} if json_mode else {}),
     )
+
+
+def _is_unsupported_option_error(exc: Exception) -> bool:
+    if getattr(exc, "status_code", None) == 400:
+        return True
+    message = str(exc).lower()
+    return any(word in message for word in ("reason", "think", "response_format", "json", "mime"))
 
 
 def content_to_text(content) -> str:
@@ -74,7 +84,14 @@ def content_to_text(content) -> str:
     return str(content)
 
 
-def invoke_text(system: str, human: str, temperature: float = 0.0, *, fast: bool = False) -> str:
+def invoke_text(
+    system: str,
+    human: str,
+    temperature: float = 0.0,
+    *,
+    fast: bool = False,
+    json_mode: bool = False,
+) -> str:
     """Send one system + human message pair and return the reply as plain text.
 
     Messages are built directly (not via prompt templates), so curly braces in user
@@ -82,11 +99,10 @@ def invoke_text(system: str, human: str, temperature: float = 0.0, *, fast: bool
     """
     messages = [SystemMessage(content=system), HumanMessage(content=human)]
     try:
-        response = get_chat_model(temperature, fast=fast).invoke(messages)
+        response = get_chat_model(temperature, fast=fast, json_mode=json_mode).invoke(messages)
     except Exception as exc:
-        # Some models cannot switch thinking off; fall back to their default.
-        message = str(exc).lower()
-        if not fast or not ("reason" in message or "think" in message):
+        # Some models cannot switch thinking off or force JSON output: retry with defaults.
+        if not (fast or json_mode) or not _is_unsupported_option_error(exc):
             raise
         response = get_chat_model(temperature).invoke(messages)
     return content_to_text(response.content).strip()
@@ -118,7 +134,7 @@ def invoke_structured[T: BaseModel](
     human: str,
     model_cls: type[T],
     temperature: float = 0.0,
-    attempts: int = 2,
+    attempts: int = 3,
     *,
     fast: bool = False,
 ) -> T:
@@ -129,13 +145,14 @@ def invoke_structured[T: BaseModel](
         f"schema:\n{schema}"
     )
     prompt = human
-    last_error: Exception | None = None
+    last_error: str | None = None
     for _ in range(max(1, attempts)):
-        text = invoke_text(system, prompt, temperature, fast=fast)
+        text = invoke_text(system, prompt, temperature, fast=fast, json_mode=True)
         try:
             return model_cls.model_validate(extract_json(text))
         except (ValueError, ValidationError) as exc:
-            last_error = exc
+            preview = " ".join(text[:200].split()) if text else "(empty reply)"
+            last_error = f"{exc}; reply started with: {preview}"
             prompt = (
                 f"{human}\n\nYour previous reply could not be used: {exc}\n"
                 "Reply again with valid JSON that matches the schema exactly."

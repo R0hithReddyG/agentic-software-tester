@@ -2,7 +2,7 @@ import sys
 
 import pytest
 
-from testacular.sandbox import (
+from agentic_tester.sandbox import (
     UnsafePathError,
     prepare_run_dir,
     run_tests,
@@ -10,7 +10,7 @@ from testacular.sandbox import (
     scrubbed_env,
     truncate_middle,
 )
-from testacular.schemas import GeneratedFile
+from agentic_tester.schemas import GeneratedFile
 
 PY = f'"{sys.executable}"'
 
@@ -71,3 +71,11 @@ def test_truncate_middle_keeps_head_and_tail():
     text = "A" * 100 + "B" * 100
     out = truncate_middle(text, limit=50)
     assert out.startswith("A") and out.endswith("B") and "omitted" in out
+
+
+def test_colour_codes_are_stripped_and_colour_disabled(tmp_path):
+    from agentic_tester.sandbox import clean_output
+
+    assert clean_output("\x1b[32m.\x1b[0m\x1b[31mF\x1b[0m 1 failed") == ".F 1 failed"
+    env = scrubbed_env()
+    assert env["NO_COLOR"] == "1" and env["PY_COLORS"] == "0" and "FORCE_COLOR" not in env

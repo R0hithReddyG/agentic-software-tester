@@ -1,4 +1,4 @@
-"""Command line entry point: `testacular <path>` or `testacular serve`."""
+"""Command line entry point: `agentic-tester <path>` or `agentic-tester serve`."""
 
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ def main(argv: list[str] | None = None) -> int:
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     parser = argparse.ArgumentParser(
-        prog="testacular",
+        prog="agentic-tester",
         description="Generate, run and analyse unit tests for a project with an AI agent.",
     )
     parser.add_argument("target", help="source file, archive (.zip/.tar.gz) or folder, or 'serve'")

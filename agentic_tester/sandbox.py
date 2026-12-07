@@ -16,6 +16,7 @@ from pathlib import Path
 from .schemas import GeneratedFile
 
 MAX_OUTPUT_CHARS = 20_000
+_ANSI_RE = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]")
 _SECRET_RE = re.compile(r"(KEY|TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIAL)", re.IGNORECASE)
 
 DOCKER_IMAGES = {
@@ -34,6 +35,13 @@ DOCKER_IMAGES = {
     "c++": "gcc:14",
 }
 DEFAULT_DOCKER_IMAGE = "python:3.13-slim"
+# Plain, non-interactive output from test tools (no colours, no pip upgrade notices).
+QUIET_ENV = {
+    "CI": "true",
+    "NO_COLOR": "1",
+    "PY_COLORS": "0",
+    "PIP_DISABLE_PIP_VERSION_CHECK": "1",
+}
 
 
 class UnsafePathError(ValueError):
@@ -84,6 +92,11 @@ def truncate_middle(text: str, limit: int = MAX_OUTPUT_CHARS) -> str:
     return f"{text[:head]}\n\n... [{len(text) - limit} characters omitted] ...\n\n{text[-tail:]}"
 
 
+def clean_output(text: str) -> str:
+    """Strip terminal colour codes and shorten very long output."""
+    return truncate_middle(_ANSI_RE.sub("", text))
+
+
 def safe_join(root: Path, relative: str) -> Path:
     """Resolve an LLM-provided path inside `root`, rejecting anything that escapes it."""
     rel = relative.replace("\\", "/").strip()
@@ -128,7 +141,8 @@ def scrubbed_env() -> dict[str, str]:
     path_key = next((k for k in env if k.upper() == "PATH"), "PATH")
     python_dir = str(Path(sys.executable).parent)
     env[path_key] = os.pathsep.join(p for p in (python_dir, env.get(path_key, "")) if p)
-    env["CI"] = "true"
+    env.pop("FORCE_COLOR", None)
+    env.update(QUIET_ENV)
     env["PYTHONDONTWRITEBYTECODE"] = "1"
     return env
 
@@ -198,8 +212,8 @@ def run_tests(command: str, run_dir: Path, timeout: int, mode: str = "local",
     return ExecutionResult(
         command=command,
         exit_code=code,
-        stdout=truncate_middle(out),
-        stderr=truncate_middle(err),
+        stdout=clean_output(out),
+        stderr=clean_output(err),
         timed_out=timed_out,
         duration_seconds=duration,
         mode="local",
@@ -213,12 +227,12 @@ def _run_in_docker(command: str, run_dir: Path, timeout: int, language: str) -> 
             error="SANDBOX_MODE=docker but the docker CLI was not found on PATH",
         )
     image = docker_image_for(language)
-    name = f"testacular-{uuid.uuid4().hex[:12]}"
+    name = f"agentic-tester-{uuid.uuid4().hex[:12]}"
     args = [
         "docker", "run", "--rm", "--name", name,
         "--memory", "2g", "--cpus", "2", "--pids-limit", "512",
         "--security-opt", "no-new-privileges",
-        "-e", "CI=true",
+        *[arg for k, v in QUIET_ENV.items() for arg in ("-e", f"{k}={v}")],
         "-v", f"{run_dir.resolve()}:/workspace", "-w", "/workspace",
         image, "sh", "-c", command,
     ]
@@ -235,8 +249,8 @@ def _run_in_docker(command: str, run_dir: Path, timeout: int, language: str) -> 
     return ExecutionResult(
         command=command,
         exit_code=code,
-        stdout=truncate_middle(out),
-        stderr=truncate_middle(err),
+        stdout=clean_output(out),
+        stderr=clean_output(err),
         timed_out=timed_out,
         duration_seconds=duration,
         mode=f"docker ({image})",

@@ -4,7 +4,7 @@ import zipfile
 
 import pytest
 
-from testacular.project_loader import ProjectLoadError, build_context, load_project
+from agentic_tester.project_loader import ProjectLoadError, build_context, load_project
 
 
 def make_zip(path, files):

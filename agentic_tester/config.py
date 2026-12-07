@@ -78,6 +78,6 @@ def get_settings() -> Settings:
         max_file_bytes=_int("MAX_FILE_BYTES", 200_000),
         max_upload_mb=_int("MAX_UPLOAD_MB", 25),
         cors_origins=[o.strip() for o in origins.split(",") if o.strip()],
-        work_dir=Path(os.getenv("WORK_DIR", Path.cwd() / ".testacular")).resolve(),
+        work_dir=Path(os.getenv("WORK_DIR", Path.cwd() / ".agentic-tester")).resolve(),
         keep_artifacts=_bool("KEEP_ARTIFACTS", False),
     )

@@ -31,7 +31,7 @@ async def lifespan(app: FastAPI):
 
 settings = get_settings()
 api = FastAPI(
-    title="Mr. Testacular - Agentic Testing API",
+    title="Agentic Software Tester API",
     description=(
         "Upload a zipped project or a single source file (any language). An agentic workflow "
         "generates unit tests, runs them, repairs broken tests, and analyses the results."

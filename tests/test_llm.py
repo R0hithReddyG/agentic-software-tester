@@ -1,7 +1,7 @@
 import pytest
 
-from testacular import llm
-from testacular.schemas import TestPlan
+from agentic_tester import llm
+from agentic_tester.schemas import TestPlan
 
 
 def test_extract_json_from_fenced_block():
@@ -53,7 +53,7 @@ def test_openrouter_key_selects_openrouter(monkeypatch):
 
 
 def test_openrouter_key_in_google_variable_is_recognised(monkeypatch):
-    from testacular.config import get_settings
+    from agentic_tester.config import get_settings
 
     monkeypatch.setenv("GOOGLE_API_KEY", "sk-or-v1-test")
     settings = get_settings()

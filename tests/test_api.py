@@ -1,6 +1,6 @@
 from fastapi.testclient import TestClient
 
-from testacular import main
+from agentic_tester import main
 
 
 def fake_state(upload_path):
@@ -31,7 +31,7 @@ def test_health():
 def test_index_page_is_served():
     client = TestClient(main.api)
     response = client.get("/")
-    assert response.status_code == 200 and "Mr. Testacular" in response.text
+    assert response.status_code == 200 and "Agentic Software Tester" in response.text
 
 
 def test_upload_runs_pipeline_with_sanitised_filename(monkeypatch):
@@ -86,7 +86,7 @@ def test_stream_endpoint_sends_progress_then_result(monkeypatch):
 def test_stream_endpoint_reports_errors_in_band(monkeypatch):
     import json
 
-    from testacular.project_loader import ProjectLoadError
+    from agentic_tester.project_loader import ProjectLoadError
 
     def failing_iter(upload_path, workspace_dir=None):
         raise ProjectLoadError("no readable source files found in the upload")

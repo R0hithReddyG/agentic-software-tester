@@ -1,4 +1,4 @@
-# 🧪 Mr. Testacular — Agentic Software Tester
+# Agentic Software Tester
 
 Upload a source file or a zipped project in **any language**. A team of AI agents, wired together
 with [LangGraph](https://github.com/langchain-ai/langgraph) and powered by Google Gemini
@@ -13,18 +13,50 @@ with [LangGraph](https://github.com/langchain-ai/langgraph) and powered by Googl
 
 Use it from the browser, the REST API, or the command line.
 
+## Screenshots
+
+The example below tests a small `calculator.py` whose `divide()` function multiplies instead of
+dividing.
+
+**Upload a file and follow each agent step live**
+
+![Live progress while the agents work](docs/screenshots/live-progress.jpg)
+
+**Results at a glance: status, language, attempts and time per step**
+
+![Results overview](docs/screenshots/results-overview.jpg)
+
+**Generated test suite**
+
+![Generated pytest test suite](docs/screenshots/generated-tests.jpg)
+
+**Real test run output**
+
+![Test execution log](docs/screenshots/test-execution.jpg)
+
+**Analysis report: counts and failing tests**
+
+![Analysis report](docs/screenshots/analysis-report.jpg)
+
+**Root cause and fix suggestions**
+
+![Fix suggestions](docs/screenshots/fix-suggestions.jpg)
+
 ## How it works
 
 ```mermaid
 flowchart LR
     A[Load project] --> B[Generate tests]
     B --> C[Execute tests]
-    C -->|passed| E[Analyze report]
+    C -->|passed| G((Finish))
     C -->|failed| D{Triage}
     D -->|tests are broken<br/>and retries left| B
-    D -->|real bugs / environment| E
-    E --> F[Suggest fixes]
+    D -->|real bugs / environment| G
+    G --> E[Analyze report]
+    G --> F[Suggest fixes]
 ```
+
+The report and suggestion agents run in parallel.
 
 | Agent | What it does |
 |---|---|
@@ -52,7 +84,7 @@ cp .env.example .env        # then put GOOGLE_API_KEY or OPENROUTER_API_KEY in .
 ### Web UI
 
 ```bash
-uv run testacular serve
+uv run agentic-tester serve
 ```
 
 Open http://127.0.0.1:8000, choose a file or `.zip`, and click **Run tests**.
@@ -60,9 +92,9 @@ Open http://127.0.0.1:8000, choose a file or `.zip`, and click **Run tests**.
 ### Command line
 
 ```bash
-uv run testacular path/to/project.zip            # print the report
-uv run testacular path/to/folder -o report.md    # save it
-uv run testacular calc.py --json                 # full JSON result
+uv run agentic-tester path/to/project.zip            # print the report
+uv run agentic-tester path/to/folder -o report.md    # save it
+uv run agentic-tester calc.py --json                 # full JSON result
 ```
 
 The CLI exits with `0` when all generated tests pass and `1` otherwise.
@@ -94,7 +126,7 @@ All settings are environment variables (see [`.env.example`](.env.example)).
 | `EXECUTION_TIMEOUT` | `300` | Seconds per test run |
 | `MAX_FIX_ATTEMPTS` | `2` | Times the agent may rewrite a broken test suite |
 | `MAX_UPLOAD_MB` | `25` | Upload size limit |
-| `KEEP_ARTIFACTS` | `false` | Keep run folders in `.testacular/` for debugging |
+| `KEEP_ARTIFACTS` | `false` | Keep run folders in `.agentic-tester/` for debugging |
 
 ## ⚠️ Security
 
@@ -114,7 +146,7 @@ uv run ruff check .
 ```
 
 ```
-testacular/
+agentic_tester/
   agents.py          # the six agent nodes and their prompts
   graph.py           # LangGraph wiring, routing and the self-repair loop
   project_loader.py  # safe archive extraction and context building

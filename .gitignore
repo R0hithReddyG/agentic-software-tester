@@ -14,7 +14,7 @@ build/
 .env
 
 # Runtime workspaces and reports
-.testacular/
+.agentic-tester/
 uploads/
 reports/
 report*.md

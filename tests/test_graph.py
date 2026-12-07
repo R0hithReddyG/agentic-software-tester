@@ -4,10 +4,10 @@ import sys
 
 import pytest
 
-from testacular import llm
-from testacular.graph import run_pipeline
-from testacular.report import format_response
-from testacular.schemas import TestPlan, TriageDecision
+from agentic_tester import llm
+from agentic_tester.graph import run_pipeline
+from agentic_tester.report import format_response
+from agentic_tester.schemas import TestPlan, TriageDecision
 
 RUN = f'"{sys.executable}" -m pytest -q -p no:cacheprovider'
 SOURCE = "def add(a, b):\n    return a + b\n\n\ndef div(a, b):\n    return a * b  # bug\n"
@@ -116,7 +116,7 @@ def test_generation_failure_is_reported_not_raised(monkeypatch, project):
 
 
 def test_progress_events_and_parallel_finish(monkeypatch, project):
-    from testacular.graph import iter_pipeline
+    from agentic_tester.graph import iter_pipeline
 
     fake = FakeLLM([plan(BUG_FINDING_TESTS)], ["source_bugs"])
     install(monkeypatch, fake)

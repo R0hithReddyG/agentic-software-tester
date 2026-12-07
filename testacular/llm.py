@@ -10,6 +10,8 @@ from pydantic import BaseModel, ValidationError
 
 from .config import get_settings
 
+OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
+
 
 class LLMConfigError(RuntimeError):
     """Raised when the LLM cannot be used (for example, no API key)."""
@@ -21,16 +23,31 @@ class StructuredOutputError(RuntimeError):
 
 def get_chat_model(temperature: float = 0.0):
     settings = get_settings()
-    if not settings.google_api_key:
-        raise LLMConfigError("GOOGLE_API_KEY is not set. Copy .env.example to .env and add it.")
+    if not settings.llm_api_key:
+        raise LLMConfigError(
+            "No LLM API key found. Copy .env.example to .env and set GOOGLE_API_KEY "
+            "or OPENROUTER_API_KEY."
+        )
+
+    # max_retries gives exponential back-off on rate limits instead of fixed sleeps.
+    if settings.llm_provider == "openrouter":
+        from langchain_openai import ChatOpenAI
+
+        return ChatOpenAI(
+            model=settings.llm_model,
+            temperature=temperature,
+            api_key=settings.llm_api_key,
+            base_url=OPENROUTER_BASE_URL,
+            max_retries=settings.llm_max_retries,
+            default_headers={"X-Title": "Mr. Testacular"},
+        )
 
     from langchain_google_genai import ChatGoogleGenerativeAI
 
-    # max_retries gives exponential back-off on rate limits instead of fixed sleeps.
     return ChatGoogleGenerativeAI(
         model=settings.llm_model,
         temperature=temperature,
-        api_key=settings.google_api_key,
+        api_key=settings.llm_api_key,
         max_retries=settings.llm_max_retries,
     )
 

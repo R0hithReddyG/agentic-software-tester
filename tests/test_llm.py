@@ -41,6 +41,31 @@ def test_invoke_structured_retries_after_bad_output(monkeypatch):
     assert "could not be used" in prompts[1]
 
 
+def test_openrouter_key_selects_openrouter(monkeypatch):
+    from langchain_openai import ChatOpenAI
+
+    monkeypatch.delenv("GOOGLE_API_KEY")
+    monkeypatch.setenv("OPENROUTER_API_KEY", "sk-or-v1-test")
+    model = llm.get_chat_model()
+    assert isinstance(model, ChatOpenAI)
+    assert model.model_name == "google/gemini-3.8-flash"
+    assert str(model.openai_api_base).startswith("https://openrouter.ai")
+
+
+def test_openrouter_key_in_google_variable_is_recognised(monkeypatch):
+    from testacular.config import get_settings
+
+    monkeypatch.setenv("GOOGLE_API_KEY", "sk-or-v1-test")
+    settings = get_settings()
+    assert settings.llm_provider == "openrouter" and settings.llm_api_key == "sk-or-v1-test"
+
+
+def test_google_key_selects_gemini():
+    from langchain_google_genai import ChatGoogleGenerativeAI
+
+    assert isinstance(llm.get_chat_model(), ChatGoogleGenerativeAI)
+
+
 def test_missing_api_key_is_a_clear_error(monkeypatch):
     monkeypatch.delenv("GOOGLE_API_KEY")
     with pytest.raises(llm.LLMConfigError):

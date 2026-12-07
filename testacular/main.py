@@ -60,7 +60,8 @@ def health_check():
         "version": __version__,
         "model": current.llm_model,
         "sandbox_mode": current.sandbox_mode,
-        "llm_configured": bool(current.google_api_key),
+        "llm_provider": current.llm_provider,
+        "llm_configured": bool(current.llm_api_key),
     }
 
 

@@ -123,6 +123,11 @@ def prepare_run_dir(source_dir: Path, run_dir: Path, files: list[GeneratedFile])
 def scrubbed_env() -> dict[str, str]:
     """Environment for untrusted test code, without API keys or other secrets."""
     env = {k: v for k, v in os.environ.items() if not _SECRET_RE.search(k)}
+    # Put this app's own Python first on PATH, so `python` / `pip` in a generated command work
+    # even when the system `python` is missing or is the Windows Store placeholder.
+    path_key = next((k for k in env if k.upper() == "PATH"), "PATH")
+    python_dir = str(Path(sys.executable).parent)
+    env[path_key] = os.pathsep.join(p for p in (python_dir, env.get(path_key, "")) if p)
     env["CI"] = "true"
     env["PYTHONDONTWRITEBYTECODE"] = "1"
     return env

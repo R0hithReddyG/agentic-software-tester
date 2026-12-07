@@ -27,7 +27,8 @@ def _bool(name: str, default: bool) -> bool:
 
 @dataclass(frozen=True)
 class Settings:
-    google_api_key: str | None
+    llm_provider: str  # "google" (Gemini API) or "openrouter"
+    llm_api_key: str | None
     llm_model: str
     llm_max_retries: int
     sandbox_mode: str  # "local" or "docker"
@@ -41,12 +42,34 @@ class Settings:
     keep_artifacts: bool
 
 
+DEFAULT_MODELS = {"google": "gemini-3.8-flash", "openrouter": "google/gemini-3.8-flash"}
+
+
+def _resolve_provider() -> tuple[str, str | None]:
+    """Pick the LLM provider and its key.
+
+    LLM_PROVIDER wins when set. Otherwise an OPENROUTER_API_KEY selects OpenRouter, and an
+    OpenRouter key (sk-or-...) pasted into GOOGLE_API_KEY by mistake is recognised too.
+    """
+    google_key = os.getenv("GOOGLE_API_KEY") or None
+    openrouter_key = os.getenv("OPENROUTER_API_KEY") or None
+    if google_key and google_key.startswith("sk-or-") and not openrouter_key:
+        openrouter_key, google_key = google_key, None
+
+    provider = os.getenv("LLM_PROVIDER", "").strip().lower()
+    if provider not in DEFAULT_MODELS:
+        provider = "openrouter" if openrouter_key and not google_key else "google"
+    return provider, (openrouter_key if provider == "openrouter" else google_key)
+
+
 def get_settings() -> Settings:
     """Read settings fresh from the environment on every call (cheap, and test friendly)."""
     origins = os.getenv("CORS_ORIGINS", "http://localhost:3000,http://localhost:8000")
+    provider, api_key = _resolve_provider()
     return Settings(
-        google_api_key=os.getenv("GOOGLE_API_KEY") or None,
-        llm_model=os.getenv("LLM_MODEL", "gemini-2.5-flash"),
+        llm_provider=provider,
+        llm_api_key=api_key,
+        llm_model=os.getenv("LLM_MODEL") or DEFAULT_MODELS[provider],
         llm_max_retries=_int("LLM_MAX_RETRIES", 4),
         sandbox_mode=os.getenv("SANDBOX_MODE", "local").strip().lower(),
         execution_timeout=_int("EXECUTION_TIMEOUT", 300),

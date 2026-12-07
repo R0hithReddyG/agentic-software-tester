@@ -1,7 +1,8 @@
 # 🧪 Mr. Testacular — Agentic Software Tester
 
 Upload a source file or a zipped project in **any language**. A team of AI agents, wired together
-with [LangGraph](https://github.com/langchain-ai/langgraph) and powered by Google Gemini:
+with [LangGraph](https://github.com/langchain-ai/langgraph) and powered by Google Gemini
+(directly or through [OpenRouter](https://openrouter.ai)):
 
 1. **reads** the project safely,
 2. **writes** a unit-test suite and the command to run it,
@@ -37,14 +38,15 @@ flowchart LR
 ## Quick start
 
 Requirements: Python 3.13+, [uv](https://docs.astral.sh/uv/), a
-[Google AI Studio API key](https://aistudio.google.com/apikey), and the toolchain of the
+[Google AI Studio API key](https://aistudio.google.com/apikey) or an
+[OpenRouter key](https://openrouter.ai/keys), and the toolchain of the
 language you want to test (for example Node.js for JavaScript), unless you use Docker mode.
 
 ```bash
 git clone https://github.com/R0hithReddyG/agentic-software-tester.git
 cd agentic-software-tester
 uv sync
-cp .env.example .env        # then put your GOOGLE_API_KEY in .env
+cp .env.example .env        # then put GOOGLE_API_KEY or OPENROUTER_API_KEY in .env
 ```
 
 ### Web UI
@@ -80,8 +82,10 @@ All settings are environment variables (see [`.env.example`](.env.example)).
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `GOOGLE_API_KEY` | – | Gemini API key (required) |
-| `LLM_MODEL` | `gemini-2.5-flash` | Model used by all agents |
+| `GOOGLE_API_KEY` | – | Gemini API key (this or the next one is required) |
+| `OPENROUTER_API_KEY` | – | OpenRouter key; any OpenRouter model can then be used |
+| `LLM_PROVIDER` | from the key | `google` or `openrouter` |
+| `LLM_MODEL` | `gemini-3.8-flash` / `google/gemini-3.8-flash` | Model used by all agents |
 | `SANDBOX_MODE` | `local` | `local` or `docker` |
 | `EXECUTION_TIMEOUT` | `300` | Seconds per test run |
 | `MAX_FIX_ATTEMPTS` | `2` | Times the agent may rewrite a broken test suite |
@@ -111,7 +115,7 @@ testacular/
   graph.py           # LangGraph wiring, routing and the self-repair loop
   project_loader.py  # safe archive extraction and context building
   sandbox.py         # run folder preparation and local / Docker execution
-  llm.py             # Gemini client, retries, robust JSON parsing
+  llm.py             # Gemini / OpenRouter client, retries, robust JSON parsing
   schemas.py         # Pydantic models for LLM output
   report.py          # markdown / JSON formatting
   main.py            # FastAPI server

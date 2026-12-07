@@ -61,6 +61,12 @@ def test_secrets_are_not_passed_to_test_code(monkeypatch):
     assert "PATH" in env or "Path" in env
 
 
+def test_plain_python_command_uses_the_apps_interpreter(tmp_path):
+    result = run_tests('python -c "import sys; print(sys.executable)"', tmp_path, timeout=60)
+    assert result.passed
+    assert result.stdout.strip().lower() == sys.executable.lower()
+
+
 def test_truncate_middle_keeps_head_and_tail():
     text = "A" * 100 + "B" * 100
     out = truncate_middle(text, limit=50)

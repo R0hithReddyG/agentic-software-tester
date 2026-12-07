@@ -57,6 +57,16 @@
 
   const render = (md) => DOMPurify.sanitize(marked.parse(md || ""));
 
+  // This page talks to the API that serves it. Opened straight from disk (file://) it has no
+  // server to call, so explain how to open it properly instead of failing on submit.
+  if (!location.protocol.startsWith("http")) {
+    button.disabled = true;
+    statusEl.innerHTML =
+      "⚠️ This page was opened as a file. Start the server with " +
+      "<code>uv run testacular serve</code> and open " +
+      '<a href="http://127.0.0.1:8000">http://127.0.0.1:8000</a> instead.';
+  }
+
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
     const file = document.getElementById("file").files[0];
@@ -71,8 +81,10 @@
     }, 500);
     try {
       const response = await fetch("/test-project/", { method: "POST", body });
-      const data = await response.json();
-      if (!response.ok) throw new Error(data.detail || response.statusText);
+      const raw = await response.text();
+      let data;
+      try { data = JSON.parse(raw); } catch { data = { detail: raw }; }
+      if (!response.ok) throw new Error(data.detail || `HTTP ${response.status}`);
       statusEl.innerHTML = "";
       const badge = document.createElement("span");
       badge.className = `badge ${data.status}`;

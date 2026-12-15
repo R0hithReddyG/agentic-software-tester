@@ -196,6 +196,10 @@ use `SANDBOX_MODE=docker`: each run happens in a throw-away container with CPU, 
 process limits. The server listens on `127.0.0.1` by default; do not put it on the public
 internet without authentication.
 
+**Your code is sent to the model provider** (Google, or OpenRouter and the company that hosts the
+model). Some free models may keep prompts or train on them, so do not upload private or company code
+without checking the provider's data policy.
+
 ## Limitations
 
 - **Triage is a judgement, not proof.** The model can call a bad test a bug, or the reverse.

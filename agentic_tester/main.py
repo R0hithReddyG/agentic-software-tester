@@ -124,12 +124,25 @@ def test_project_endpoint(file: UploadFile = File(...)):
         _cleanup(session_dir)
 
 
+# Which report section each finished step fills in (triage adds its verdict to the run table).
+STEP_STAGE = {
+    "load_project": "project_analysis",
+    "generate_tests": "test_generation",
+    "execute_tests": "test_execution",
+    "triage": "test_execution",
+    "analyze": "analysis_report",
+    "suggest": "suggestions",
+}
+
+
 @api.post("/test-project/stream")
 def test_project_stream(file: UploadFile = File(...)):
     """Same as /test-project/, but streams progress as newline-delimited JSON.
 
-    Lines look like {"type": "start" | "done", "step", "label", "elapsed"}; the last line is
-    {"type": "result", "data": <same body as /test-project/>} or {"type": "error", "detail"}.
+    Lines look like {"type": "start" | "done", "step", "label", "elapsed"}; a "done" line also
+    carries "stage" ({"key", "title", "content", "status"}) with that step's result, so it can be
+    shown before the run ends. The last line is {"type": "result", "data": <same body as
+    /test-project/>} or {"type": "error", "detail"}.
     """
     filename, session_dir, upload_path = _accept_upload(file)
 
@@ -138,6 +151,12 @@ def test_project_stream(file: UploadFile = File(...)):
             for event in iter_pipeline(upload_path, workspace_dir=session_dir / "work"):
                 if event["type"] == "result":
                     event = {"type": "result", "data": format_response(event["state"], filename)}
+                elif "state" in event:
+                    state = event.pop("state")
+                    key = STEP_STAGE.get(event["step"])
+                    if key:
+                        stage = format_response(state, filename)["stages"][key]
+                        event["stage"] = {"key": key, **stage}
                 yield json.dumps(event, ensure_ascii=False) + "\n"
         except (ProjectLoadError, LLMConfigError) as exc:
             yield json.dumps({"type": "error", "detail": str(exc)}) + "\n"

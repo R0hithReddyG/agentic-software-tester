@@ -132,6 +132,9 @@ def test_progress_events_and_parallel_finish(monkeypatch, project):
     assert events[-1]["type"] == "result"
     final = events[-1]["state"]
     assert final["report"] == "LLM TEXT" and final["suggestions"] == "LLM TEXT"
+    # Test results are available the moment the tests finish, before the report is written.
+    ran = next(e for e in events if e["type"] == "done" and e["step"] == "execute_tests")
+    assert "1 failed" in ran["state"]["execution_results"] and "report" not in ran["state"]
 
 
 def test_summary_agents_use_fast_mode(monkeypatch, project):

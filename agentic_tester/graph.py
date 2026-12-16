@@ -90,9 +90,9 @@ def iter_pipeline(
 ) -> Iterator[dict]:
     """Run the workflow, yielding progress events as each agent starts and finishes.
 
-    Events: {"type": "start" | "done", "step", "label", "elapsed"} and finally
-    {"type": "result", "state": <final state>}. A temporary workspace is created (and removed
-    afterwards unless KEEP_ARTIFACTS=true) when `workspace_dir` is not given.
+    Events: {"type": "start", "step", "label", "elapsed"}, {"type": "done", ..., "state": <state
+    so far>} and finally {"type": "result", "state": <final state>}. A temporary workspace is
+    created (and removed afterwards unless KEEP_ARTIFACTS=true) when `workspace_dir` is not given.
     """
     settings = get_settings()
     owns_workspace = workspace_dir is None
@@ -106,24 +106,26 @@ def iter_pipeline(
     # Each fix round costs 3 steps; leave generous head-room for the loop.
     config = {"recursion_limit": 20 + 3 * settings.max_fix_attempts}
     started = time.monotonic()
-    final_state: AgentState = initial
+    state: AgentState = dict(initial)
     try:
-        for mode, chunk in agent_graph.stream(
-            initial, config=config, stream_mode=["tasks", "values"]
-        ):
-            if mode == "values":
-                final_state = chunk
-                continue
+        for chunk in agent_graph.stream(initial, config=config, stream_mode="tasks"):
+            done = "result" in chunk
+            if done:
+                # The state has no reducers, so merging each step's output matches LangGraph's own.
+                state.update(chunk["result"] or {})
             step = chunk.get("name")
             if step not in STEP_LABELS:
                 continue
-            yield {
-                "type": "done" if "result" in chunk else "start",
+            event = {
+                "type": "done" if done else "start",
                 "step": step,
                 "label": STEP_LABELS[step],
                 "elapsed": round(time.monotonic() - started, 1),
             }
-        yield {"type": "result", "state": final_state}
+            if done:
+                event["state"] = dict(state)
+            yield event
+        yield {"type": "result", "state": state}
     finally:
         if owns_workspace and not settings.keep_artifacts:
             shutil.rmtree(workspace, ignore_errors=True)

@@ -71,7 +71,8 @@ def test_stream_endpoint_sends_progress_then_result(monkeypatch):
 
     def fake_iter(upload_path, workspace_dir=None):
         yield {"type": "start", "step": "load_project", "label": "Reading", "elapsed": 0.0}
-        yield {"type": "done", "step": "load_project", "label": "Reading", "elapsed": 0.1}
+        yield {"type": "done", "step": "execute_tests", "label": "Running", "elapsed": 0.1,
+               "state": fake_state(upload_path)}
         yield {"type": "result", "state": fake_state(upload_path)}
 
     monkeypatch.setattr(main, "iter_pipeline", fake_iter)
@@ -80,6 +81,9 @@ def test_stream_endpoint_sends_progress_then_result(monkeypatch):
     assert response.status_code == 200
     events = [json.loads(line) for line in response.text.splitlines() if line]
     assert [e["type"] for e in events] == ["start", "done", "result"]
+    # The finished step brings its own report section, and the raw state is not sent.
+    assert events[1]["stage"]["key"] == "test_execution" and "1 passed" in events[1]["stage"]["content"]
+    assert "state" not in events[1]
     assert events[-1]["data"]["status"] == "passed"
 
 

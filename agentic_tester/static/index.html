@@ -106,17 +106,23 @@
     badge.className = `badge ${data.status}`;
     badge.textContent = data.status === "passed" ? "All tests passed" : "Failures found";
     statusEl.append(badge, ` ${data.language} · ${data.attempts} attempt(s) · ${data.analysed_at}`);
-    for (const stage of Object.values(data.stages)) {
-      const details = document.createElement("details");
-      details.open = stage.title.includes("Report") || stage.title.includes("Suggestions");
-      const summary = document.createElement("summary");
-      summary.textContent = stage.title;
-      const content = document.createElement("div");
-      content.className = "md";
-      content.innerHTML = render(stage.content);
-      details.append(summary, content);
+    // Re-appending moves sections that arrived early into the report's fixed order.
+    for (const [key, stage] of Object.entries(data.stages)) resultEl.append(showStage(key, stage));
+  }
+
+  // Create or refresh one report section; a step that reruns (self-repair) updates it in place.
+  function showStage(key, stage) {
+    let details = resultEl.querySelector(`details[data-key="${key}"]`);
+    if (!details) {
+      details = document.createElement("details");
+      details.dataset.key = key;
+      details.open = ["test_execution", "analysis_report", "suggestions"].includes(key);
+      details.innerHTML = '<summary></summary><div class="md"></div>';
       resultEl.append(details);
     }
+    details.querySelector("summary").textContent = stage.title;
+    details.querySelector(".md").innerHTML = render(stage.content);
+    return details;
   }
 
   form.addEventListener("submit", async (event) => {
@@ -160,7 +166,10 @@
           if (!line) continue;
           const msg = JSON.parse(line);
           if (msg.type === "start") stepRow(msg);
-          else if (msg.type === "done") finishStep(msg);
+          else if (msg.type === "done") {
+            finishStep(msg);
+            if (msg.stage) showStage(msg.stage.key, msg.stage);
+          }
           else if (msg.type === "error") throw new Error(msg.detail);
           else if (msg.type === "result") {
             finished = true;

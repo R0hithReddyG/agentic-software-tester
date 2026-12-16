@@ -110,7 +110,8 @@ Interactive docs: http://127.0.0.1:8000/docs. The response contains `status`, `l
 
 For live progress, `POST /test-project/stream` takes the same upload and returns
 newline-delimited JSON: one `start` / `done` event per agent step, then a final `result` event
-with the same body (the web UI uses this).
+with the same body. Each `done` event also carries that step's report section (`stage`), so the
+web UI shows test results as soon as the tests finish instead of waiting for the whole run.
 
 ## Configuration
 

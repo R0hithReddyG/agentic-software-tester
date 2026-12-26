@@ -70,3 +70,12 @@ def test_missing_api_key_is_a_clear_error(monkeypatch):
     monkeypatch.delenv("GOOGLE_API_KEY")
     with pytest.raises(llm.LLMConfigError):
         llm.get_chat_model()
+
+
+@pytest.mark.parametrize("key", ["AIza-test", "sk-or-v1-test"])
+def test_llm_calls_have_a_time_limit(monkeypatch, key):
+    monkeypatch.setenv("GOOGLE_API_KEY", key)
+    model = llm.get_chat_model()
+    # The two providers' classes name the setting differently.
+    timeout = model.request_timeout if key.startswith("sk-or-") else model.timeout
+    assert timeout == llm.CALL_TIMEOUT

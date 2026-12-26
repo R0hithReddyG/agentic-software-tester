@@ -21,6 +21,9 @@ class StructuredOutputError(RuntimeError):
     """Raised when the LLM keeps returning output that does not match the schema."""
 
 
+CALL_TIMEOUT = 180  # seconds per LLM request, so one stuck call cannot hold up a run forever
+
+
 def get_chat_model(temperature: float = 0.0, *, fast: bool = False, json_mode: bool = False):
     """Build the chat model. `fast=True` turns the model's hidden "thinking" off.
 
@@ -45,6 +48,7 @@ def get_chat_model(temperature: float = 0.0, *, fast: bool = False, json_mode: b
             api_key=settings.llm_api_key,
             base_url=OPENROUTER_BASE_URL,
             max_retries=settings.llm_max_retries,
+            timeout=CALL_TIMEOUT,
             default_headers={"X-Title": "Agentic Software Tester"},
             extra_body={"reasoning": {"enabled": False}} if fast else None,
         )
@@ -57,6 +61,7 @@ def get_chat_model(temperature: float = 0.0, *, fast: bool = False, json_mode: b
         temperature=temperature,
         api_key=settings.llm_api_key,
         max_retries=settings.llm_max_retries,
+        timeout=CALL_TIMEOUT,
         **({"thinking_budget": 0} if fast else {}),
         **({"response_mime_type": "application/json"} if json_mode else {}),
     )

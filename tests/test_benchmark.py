@@ -3,6 +3,7 @@
 import pytest
 
 from agentic_tester.schemas import GeneratedFile, TestPlan
+from benchmarks import run
 from benchmarks.cases import CASES
 from benchmarks.run import score_suite
 
@@ -35,3 +36,11 @@ def test_score_suite_separates_correct_from_buggy():
     )
     assert list(score_suite(plan, case, case.source).values()) == [True, True]
     assert list(score_suite(plan, case, case.buggy_source).values()) == [False, True]
+
+
+def test_run_without_a_triage_verdict_is_not_scored(monkeypatch):
+    # A rate limit during triage must not be recorded as "no false alarm".
+    state = {"test_plan": {"files": []}, "triage": {"verdict": "unknown", "reasoning": "Triage failed: 429"}}
+    monkeypatch.setattr(run, "iter_pipeline", lambda path: iter([{"type": "result", "state": state}]))
+    with pytest.raises(RuntimeError, match="429"):
+        run.run_case(CASES[0], buggy=False)

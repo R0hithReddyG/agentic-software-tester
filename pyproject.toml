@@ -1,6 +1,6 @@
 [project]
 name = "agentic-software-tester"
-version = "0.2.0"
+version = "0.3.0"
 description = "Agentic software tester: upload a project, and a LangGraph agent writes, runs, self-repairs and analyses its unit tests."
 readme = "README.md"
 license = { file = "LICENSE" }

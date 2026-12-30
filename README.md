@@ -1,78 +1,115 @@
 # Agentic Software Tester
 
-Upload a source file or a zipped project in **any language**. A team of AI agents, wired together
-with [LangGraph](https://github.com/langchain-ai/langgraph) and powered by Google Gemini
-(directly or through [OpenRouter](https://openrouter.ai)):
+[![CI](https://github.com/R0hithReddyG/agentic-software-tester/actions/workflows/ci.yml/badge.svg)](https://github.com/R0hithReddyG/agentic-software-tester/actions/workflows/ci.yml)
+[![Python 3.13+](https://img.shields.io/badge/python-3.13%2B-blue)](pyproject.toml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
-1. **reads** the project safely,
-2. **writes** a unit-test suite and the command to run it,
-3. **runs** the tests against your real code (locally or in a Docker sandbox),
-4. **triages** failures: are the tests broken, or did they find a real bug?
-5. **repairs** its own broken tests and tries again (bounded loop),
-6. **reports** the results in markdown and **suggests fixes** for real bugs.
+**Upload code. Get unit tests that were actually run, and an answer to the question that matters:
+is the test wrong, or is the code wrong?**
 
-Use it from the browser, the REST API, or the command line.
+An LLM workflow built with [LangGraph](https://github.com/langchain-ai/langgraph) that writes unit
+tests, runs them, repairs its own broken tests, and reports real bugs with suggested fixes.
 
-## Screenshots
+> **First benchmark, on a free model:** 97 tests generated in 5 runs, 99% of them valid, 3 of 3 planted
+> bugs found, no false alarms, 19 seconds per run (median). [How it was measured](#benchmark).
 
-The example below tests a small `calculator.py` whose `divide()` function multiplies instead of
-dividing.
+[Problem](#the-problem) · [Benchmark](#benchmark) · [Architecture](#architecture) ·
+[Usage](#usage-guide) · [Screenshots](#screenshots) · [Security](#security) · [Limitations](#limitations)
 
-**Upload a file and follow each agent step live**
+## The problem
 
-![Live progress while the agents work](docs/screenshots/live-progress.jpg)
+Asking an AI chat for unit tests is easy. Trusting them is not:
 
-**Results at a glance: status, language, attempts and time per step**
+- **Nobody ran them.** Generated tests often have wrong imports or call functions that don't exist.
+- **A red test is ambiguous.** Either the test is wrong or the code has a bug, and a person has to
+  work out which.
+- **Fixing them is manual.** You copy the error back into the chat, again and again.
 
-![Results overview](docs/screenshots/results-overview.jpg)
+This project closes that loop. It runs every suite against your real code, decides why a test
+failed, rewrites its own broken tests (at most twice), and reports what is left as bugs in your code.
 
-**Generated test suite**
+## Benchmark
 
-![Generated pytest test suite](docs/screenshots/generated-tests.jpg)
+First results, with a **free** model (`nvidia/nemotron-3-ultra-550b-a55b:free` on OpenRouter) on a
+Windows laptop:
 
-**Real test run output**
+| Metric | Result |
+|---|---|
+| Runs | 5 (3 with a bug, 2 correct) |
+| Bugs found and reported | 3 of 3 |
+| False alarms on correct code | 0 of 2 |
+| Tests generated | 97 |
+| Valid tests (pass on correct code) | 96 of 97 (99.0%) |
+| Time per run, median (min–max) | 19 s (12–36 s) |
+| Time writing tests, median | 10 s |
+| Runs that needed a test rewrite | 1 of 5 |
 
-![Test execution log](docs/screenshots/test-execution.jpg)
+**How it is measured.** Each case is a small documented Python module that runs twice: once correct and
+once with a realistic, unmarked bug such as `>` instead of `>=`. The final test suite is then run
+against *both* versions. A bug counts as found only if triage reports a source bug **and** at least one
+test passes on the correct code but fails on the buggy code. The model never grades itself.
 
-**Analysis report: counts and failing tests**
+**Read it with care.** This is a small sample of small, single-file modules. The free model's daily limit
+stopped it after 5 of the 12 planned runs, so treat it as a first signal, not a proven rate. Raw data:
+[`benchmarks/results.json`](benchmarks/results.json).
 
-![Analysis report](docs/screenshots/analysis-report.jpg)
+Run it yourself (it skips finished runs; delete `results.json` to start again):
 
-**Root cause and fix suggestions**
-
-![Fix suggestions](docs/screenshots/fix-suggestions.jpg)
-
-## How it works
-
-```mermaid
-flowchart LR
-    A[Load project] --> B[Generate tests]
-    B --> C[Execute tests]
-    C -->|passed| G((Finish))
-    C -->|failed| D{Triage}
-    D -->|tests are broken<br/>and retries left| B
-    D -->|real bugs / environment| G
-    G --> E[Analyze report]
-    G --> F[Suggest fixes]
+```bash
+uv run python -m benchmarks.run
 ```
 
-The report and suggestion agents run in parallel.
+## Architecture
 
-| Agent | What it does |
-|---|---|
-| `load_project` | Extracts `.zip` / `.tar.gz` uploads safely, skips `node_modules`, binaries and lock files, builds a context with relative paths. |
-| `generate_tests` | Detects the language and framework, writes only *new* test files and a run command. Gets feedback from the triage agent on retries. |
-| `execute_tests` | Copies the project into a fresh run folder, adds the tests, runs the command with a timeout and without your API keys in the environment. |
-| `triage` | Classifies a failure as `fix_tests`, `source_bugs` or `environment`. |
-| `analyze` | Summarises passed / failed / errored counts and failing tests. |
-| `suggest` | Explains root causes of real bugs with concrete fixes and code-quality tips. |
+```mermaid
+flowchart TB
+    UI[Web page] --> API[FastAPI server]
+    REST[REST clients] --> API
+    CLI[Command line] --> P
+    API <-->|upload in,<br/>live progress out| P
 
-## Quick start
+    subgraph P[LangGraph workflow, one shared state]
+        direction LR
+        A[Load project] --> B[Generate tests]
+        B --> C[Execute tests]
+        C -->|passed| E[Report and suggested fixes]
+        C -->|failed| D{Triage}
+        D -->|tests are broken,<br/>retries left| B
+        D -->|real bug or<br/>environment problem| E
+    end
 
-Requirements: Python 3.13+, [uv](https://docs.astral.sh/uv/), a
-[Google AI Studio API key](https://aistudio.google.com/apikey) or an
-[OpenRouter key](https://openrouter.ai/keys), and the toolchain of the
-language you want to test (for example Node.js for JavaScript), unless you use Docker mode.
+    P --> LLM[Gemini or any OpenRouter model]
+    P --> SB[Test runner: local or Docker]
+```
+
+Three LLM agents do the thinking; plain Python does everything that must be predictable.
+
+| Step | Type | What it does |
+|---|---|---|
+| `load_project` | Python | Extracts `.zip` / `.tar.gz` uploads safely, skips `node_modules`, binaries and lock files. |
+| `generate_tests` | **Agent 1** | Detects the language and framework, writes new test files and a run command. Gets feedback from triage on retries. |
+| `execute_tests` | Python | Copies the project to a fresh folder, adds the tests and runs them with a timeout and without your API keys. |
+| `triage` | **Agent 2** | Classifies a failure as `fix_tests`, `source_bugs` or `environment`, which decides the next step. |
+| `analyze` | **Agent 3** | Writes the report and, when the run did not pass, the root cause and a suggested fix. |
+
+Design choices:
+
+- **The exit code decides pass or fail, not the model.** The model proposes; running the tests checks.
+- **Your files are never changed.** Tests run in a copy, and generated files cannot overwrite yours.
+- **The loop is bounded.** `MAX_FIX_ATTEMPTS` caps the rewrites, so cost and time stay predictable.
+- **Model output is validated** with Pydantic, and a bad reply is sent back with the error.
+- **Thinking is used where it matters.** Writing tests and triage use the model's full reasoning;
+  the report runs with it switched off.
+- **Results appear early.** Each section of the page is shown as soon as its step finishes.
+
+## Usage guide
+
+### Install
+
+You need Python 3.13+, [uv](https://docs.astral.sh/uv/), and a
+[Google AI Studio key](https://aistudio.google.com/apikey) or an
+[OpenRouter key](https://openrouter.ai/keys) (OpenRouter has free models). To test a language other
+than Python, also install its tools, for example Node.js for JavaScript.
 
 ```bash
 git clone https://github.com/R0hithReddyG/agentic-software-tester.git
@@ -109,9 +146,30 @@ Interactive docs: http://127.0.0.1:8000/docs. The response contains `status`, `l
 `attempts`, a `stages` object (one markdown block per stage) and `full_markdown`.
 
 For live progress, `POST /test-project/stream` takes the same upload and returns
-newline-delimited JSON: one `start` / `done` event per agent step, then a final `result` event
+newline-delimited JSON: one `start` / `done` event per step, then a final `result` event
 with the same body. Each `done` event also carries that step's report section (`stage`), so the
 web UI shows test results as soon as the tests finish instead of waiting for the whole run.
+
+## Screenshots
+
+A real run on a small `bank.py` with one unmarked bug: `transfer()` deposits before it withdraws, so a
+failed transfer creates money.
+
+**Upload a file and follow each step live**
+
+![Live progress while the agents work](docs/screenshots/live-progress.jpg)
+
+**Results at a glance: status, language, attempts and time per step**
+
+![Results overview](docs/screenshots/results-overview.jpg)
+
+**Real test run output**
+
+![Test execution log](docs/screenshots/test-execution.jpg)
+
+**Report: the root cause and a suggested fix**
+
+![Report with root cause and suggested fix](docs/screenshots/analysis-report.jpg)
 
 ## Configuration
 
@@ -129,7 +187,7 @@ All settings are environment variables (see [`.env.example`](.env.example)).
 | `MAX_UPLOAD_MB` | `25` | Upload size limit |
 | `KEEP_ARTIFACTS` | `false` | Keep run folders in `.agentic-tester/` for debugging |
 
-## ⚠️ Security
+## Security
 
 This tool **executes AI-generated code**. In `local` mode it runs on your machine with your user
 permissions (API keys and other secrets are removed from its environment, and it has a timeout,
@@ -137,6 +195,14 @@ but that is not a sandbox). For code you do not trust, or if you expose the serv
 use `SANDBOX_MODE=docker`: each run happens in a throw-away container with CPU, memory and
 process limits. The server listens on `127.0.0.1` by default; do not put it on the public
 internet without authentication.
+
+## Limitations
+
+- **Triage is a judgement, not proof.** The model can call a bad test a bug, or the reverse.
+- **Suggested fixes are not applied or tested.** Review them like any other suggestion.
+- **Only Python is benchmarked.** Other languages depend on the model and on the installed tools.
+- **Docker mode has not been tested end to end yet.** Bug reports are welcome.
+- **It is a single-user tool.** There is no login, job queue or saved history.
 
 ## Development
 
@@ -148,7 +214,7 @@ uv run ruff check .
 
 ```
 agentic_tester/
-  agents.py          # the six agent nodes and their prompts
+  agents.py          # the workflow steps and the three agents' prompts
   graph.py           # LangGraph wiring, routing and the self-repair loop
   project_loader.py  # safe archive extraction and context building
   sandbox.py         # run folder preparation and local / Docker execution
@@ -158,29 +224,15 @@ agentic_tester/
   main.py            # FastAPI server
   cli.py             # command line
   static/index.html  # web UI
-tests/
+tests/               # unit and end-to-end tests
+benchmarks/          # benchmark cases, runner and saved results
 ```
 
-## What changed from v0.1
+## Contributing
 
-- **Tests run against your real code.** v0.1 asked the LLM to re-type the source files, so it
-  could test a different program than the one uploaded. Generated files can no longer overwrite
-  project files.
-- **Self-repair loop.** A triage agent tells broken tests apart from real bugs and sends broken
-  suites back for a rewrite, up to `MAX_FIX_ATTEMPTS` times.
-- **Safety.** Zip-slip and tar traversal protection, zip-bomb limits, path checks on generated
-  files, secrets stripped from the test environment, process-tree kill on timeout, optional
-  Docker sandbox, upload size limit, sanitised upload filenames.
-- **Reliability.** Structured output validated with Pydantic (with a retry on bad JSON) instead
-  of `lstrip("```json")`; LLM retries with back-off instead of fixed 10 s sleeps; curly braces
-  in source code no longer break the prompt template; failures in one agent produce a report
-  instead of a crash.
-- **Server.** The workflow no longer blocks the event loop; real analysis timestamp; configurable
-  model and CORS; `/health` reports configuration.
-- **Speed.** About 2.5× faster end to end (≈110 s → ≈40 s on a small file with a free model):
-  the summary agents run with the model's hidden "thinking" switched off, and the report and
-  suggestion agents run in parallel. The web UI shows each step live.
-- **New:** web UI, CLI, test suite, CI on Linux and Windows.
+Issues and pull requests are welcome. Useful places to start: a new case in
+[`benchmarks/cases.py`](benchmarks/cases.py), benchmark results for another model, or a language
+other than Python.
 
 ## License
 

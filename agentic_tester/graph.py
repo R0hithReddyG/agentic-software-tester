@@ -14,7 +14,6 @@ from .agents import (
     AgentState,
     analyze_report_node,
     execute_tests_node,
-    generate_suggestions_node,
     generate_tests_node,
     load_project_node,
     triage_node,
@@ -27,18 +26,17 @@ STEP_LABELS = {
     "generate_tests": "Writing tests",
     "execute_tests": "Running tests",
     "triage": "Checking why tests failed",
-    "analyze": "Writing the report",
-    "suggest": "Writing fix suggestions",
+    "analyze": "Writing the report and fixes",
 }
 
 
 def route_after_execution(state: AgentState) -> str:
     execution = state.get("execution") or {}
     if execution.get("passed"):
-        return "finish"
+        return "analyze"
     # Nothing to triage if no plan was produced or the sandbox itself failed.
     if not state.get("test_plan") or execution.get("error"):
-        return "finish"
+        return "analyze"
     return "triage"
 
 
@@ -47,12 +45,7 @@ def route_after_triage(state: AgentState) -> str:
     retries_left = state.get("attempt", 1) <= get_settings().max_fix_attempts
     if triage.get("verdict") == "fix_tests" and retries_left:
         return "generate_tests"
-    return "finish"
-
-
-def _finish(state: AgentState) -> dict:
-    """No-op join point; the report and suggestion agents both start from here."""
-    return {}
+    return "analyze"
 
 
 def build_graph():
@@ -61,24 +54,18 @@ def build_graph():
     workflow.add_node("generate_tests", generate_tests_node)
     workflow.add_node("execute_tests", execute_tests_node)
     workflow.add_node("triage", triage_node)
-    workflow.add_node("finish", _finish)
     workflow.add_node("analyze", analyze_report_node)
-    workflow.add_node("suggest", generate_suggestions_node)
 
     workflow.set_entry_point("load_project")
     workflow.add_edge("load_project", "generate_tests")
     workflow.add_edge("generate_tests", "execute_tests")
     workflow.add_conditional_edges(
-        "execute_tests", route_after_execution, {"triage": "triage", "finish": "finish"}
+        "execute_tests", route_after_execution, {"triage": "triage", "analyze": "analyze"}
     )
     workflow.add_conditional_edges(
-        "triage", route_after_triage, {"generate_tests": "generate_tests", "finish": "finish"}
+        "triage", route_after_triage, {"generate_tests": "generate_tests", "analyze": "analyze"}
     )
-    # Report and suggestions are independent, so they run in parallel.
-    workflow.add_edge("finish", "analyze")
-    workflow.add_edge("finish", "suggest")
     workflow.add_edge("analyze", END)
-    workflow.add_edge("suggest", END)
     return workflow.compile()
 
 
@@ -88,7 +75,7 @@ agent_graph = build_graph()
 def iter_pipeline(
     upload_path: str | Path, workspace_dir: str | Path | None = None
 ) -> Iterator[dict]:
-    """Run the workflow, yielding progress events as each agent starts and finishes.
+    """Run the workflow, yielding progress events as each step starts and finishes.
 
     Events: {"type": "start", "step", "label", "elapsed"}, {"type": "done", ..., "state": <state
     so far>} and finally {"type": "result", "state": <final state>}. A temporary workspace is

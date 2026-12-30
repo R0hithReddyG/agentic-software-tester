@@ -131,7 +131,6 @@ STEP_STAGE = {
     "execute_tests": "test_execution",
     "triage": "test_execution",
     "analyze": "analysis_report",
-    "suggest": "suggestions",
 }
 
 

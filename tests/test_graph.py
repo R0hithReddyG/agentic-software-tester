@@ -45,7 +45,7 @@ class FakeLLM:
         raise AssertionError(model_cls)
 
     def text(self, system, human, temperature=0.0, **kwargs):
-        self.text_calls.append(system)
+        self.text_calls.append(human)
         return "LLM TEXT"
 
 
@@ -70,8 +70,9 @@ def test_broken_tests_are_repaired_and_pass(monkeypatch, project):
     assert [h["passed"] for h in state["history"]] == [False, True]
     assert state["history"][0]["verdict"] == "fix_tests"
     assert state["execution"]["passed"]
-    assert "All generated tests passed" in state["suggestions"]
-    assert len(fake.text_calls) == 1  # only the report; no suggestions needed
+    assert state["report"] == "LLM TEXT"
+    assert len(fake.text_calls) == 1
+    assert "def div(a, b)" not in fake.text_calls[0]  # nothing to fix, so the code is not sent again
 
     result = format_response(state, "calc.py")
     assert result["status"] == "passed" and result["attempts"] == 2
@@ -86,7 +87,8 @@ def test_real_bug_goes_straight_to_report(monkeypatch, project):
     assert len(state["history"]) == 1
     assert state["triage"]["verdict"] == "source_bugs"
     assert "1 failed" in state["execution_results"]
-    assert state["suggestions"] == "LLM TEXT"
+    assert state["report"] == "LLM TEXT"
+    assert "def div(a, b)" in fake.text_calls[0]  # the report agent needs the code to suggest fixes
     assert format_response(state, "calc.py")["status"] == "failed"
 
 
@@ -115,7 +117,7 @@ def test_generation_failure_is_reported_not_raised(monkeypatch, project):
     assert format_response(state, "calc.py")["status"] == "failed"
 
 
-def test_progress_events_and_parallel_finish(monkeypatch, project):
+def test_progress_events(monkeypatch, project):
     from agentic_tester.graph import iter_pipeline
 
     fake = FakeLLM([plan(BUG_FINDING_TESTS)], ["source_bugs"])
@@ -125,19 +127,15 @@ def test_progress_events_and_parallel_finish(monkeypatch, project):
 
     steps = [(e["type"], e["step"]) for e in events if e["type"] in ("start", "done")]
     assert steps[:2] == [("start", "load_project"), ("done", "load_project")]
-    # Report and suggestions both start before either finishes: they run in parallel.
-    tail = steps[-4:]
-    assert {s for _, s in tail} == {"analyze", "suggest"}
-    assert [t for t, _ in tail[:2]] == ["start", "start"]
+    assert steps[-2:] == [("start", "analyze"), ("done", "analyze")]
     assert events[-1]["type"] == "result"
-    final = events[-1]["state"]
-    assert final["report"] == "LLM TEXT" and final["suggestions"] == "LLM TEXT"
+    assert events[-1]["state"]["report"] == "LLM TEXT"
     # Test results are available the moment the tests finish, before the report is written.
     ran = next(e for e in events if e["type"] == "done" and e["step"] == "execute_tests")
     assert "1 failed" in ran["state"]["execution_results"] and "report" not in ran["state"]
 
 
-def test_summary_agents_use_fast_mode(monkeypatch, project):
+def test_only_the_report_uses_fast_mode(monkeypatch, project):
     calls = []
     fake = FakeLLM([plan(BUG_FINDING_TESTS)], ["source_bugs"])
 
@@ -153,6 +151,5 @@ def test_summary_agents_use_fast_mode(monkeypatch, project):
     monkeypatch.setattr(llm, "invoke_text", text)
     run_pipeline(project)
 
-    assert ("TestPlan", False) in calls  # test writing keeps full reasoning
-    assert ("TriageDecision", True) in calls
-    assert calls.count(("text", True)) == 2  # report + suggestions
+    # Writing tests and judging failures keep full reasoning; three LLM calls in total.
+    assert calls == [("TestPlan", False), ("TriageDecision", False), ("text", True)]

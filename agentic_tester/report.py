@@ -82,14 +82,9 @@ def format_response(state: dict, filename: str) -> dict:
             "status": "completed" if execution and execution.get("exit_code") is not None else "failed",
         },
         "analysis_report": {
-            "title": "📊 Analysis Report",
+            "title": "📊 Report and Suggested Fixes",
             "content": state.get("report") or "*No analysis report available.*",
             "status": "completed" if state.get("report") else "failed",
-        },
-        "suggestions": {
-            "title": "💡 Improvement Suggestions",
-            "content": state.get("suggestions") or "*No suggestions available.*",
-            "status": "completed" if state.get("suggestions") else "failed",
         },
     }
 
@@ -122,6 +117,5 @@ def format_response(state: dict, filename: str) -> dict:
             "triage": state.get("triage"),
             "history": history,
             "report": state.get("report", ""),
-            "suggestions": state.get("suggestions", ""),
         },
     }

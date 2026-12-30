@@ -17,7 +17,6 @@ def fake_state(upload_path):
         "execution_results": "1 passed",
         "history": [{"attempt": 1, "exit_code": 0, "passed": True}],
         "report": "all good",
-        "suggestions": "none",
         "errors": [],
     }
 

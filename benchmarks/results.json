@@ -1,0 +1,90 @@
+{
+  "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+  "runs": [
+    {
+      "case": "pricing",
+      "buggy": true,
+      "seconds": 25.2,
+      "steps": {
+        "load_project": 0.0,
+        "generate_tests": 9.6,
+        "execute_tests": 8.8,
+        "triage": 4.4,
+        "analyze": 2.4
+      },
+      "attempts": 1,
+      "verdict": "source_bugs",
+      "tests": 14,
+      "valid_tests": 13,
+      "tests_catching_bug": 4
+    },
+    {
+      "case": "pricing",
+      "buggy": false,
+      "seconds": 36.1,
+      "steps": {
+        "load_project": 0.0,
+        "generate_tests": 14.4,
+        "execute_tests": 16.7,
+        "triage": 3.9,
+        "analyze": 1.1
+      },
+      "attempts": 2,
+      "verdict": "passed",
+      "tests": 16,
+      "valid_tests": 16,
+      "tests_catching_bug": 5
+    },
+    {
+      "case": "intervals",
+      "buggy": true,
+      "seconds": 17.1,
+      "steps": {
+        "load_project": 0.0,
+        "generate_tests": 5.8,
+        "execute_tests": 3.5,
+        "triage": 3.8,
+        "analyze": 4.0
+      },
+      "attempts": 1,
+      "verdict": "source_bugs",
+      "tests": 24,
+      "valid_tests": 24,
+      "tests_catching_bug": 1
+    },
+    {
+      "case": "intervals",
+      "buggy": false,
+      "seconds": 11.5,
+      "steps": {
+        "load_project": 0.0,
+        "generate_tests": 6.2,
+        "execute_tests": 2.4,
+        "analyze": 2.9
+      },
+      "attempts": 1,
+      "verdict": "passed",
+      "tests": 26,
+      "valid_tests": 26,
+      "tests_catching_bug": 2
+    },
+    {
+      "case": "lru_cache",
+      "buggy": true,
+      "seconds": 18.9,
+      "steps": {
+        "load_project": 0.0,
+        "generate_tests": 11.7,
+        "execute_tests": 2.6,
+        "triage": 3.3,
+        "analyze": 1.3
+      },
+      "attempts": 1,
+      "verdict": "source_bugs",
+      "tests": 17,
+      "valid_tests": 17,
+      "tests_catching_bug": 3
+    }
+  ],
+  "date": "2026-12-30"
+}

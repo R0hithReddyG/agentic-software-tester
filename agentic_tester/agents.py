@@ -1,7 +1,7 @@
-"""The agent nodes of the testing workflow.
+"""The steps of the testing workflow: three LLM agents and two plain Python steps.
 
-Flow: load project -> generate tests -> execute -> (on failure) triage
-      -> either regenerate tests with feedback (self-repair loop) or analyse -> suggest.
+Flow: load project -> generate tests (agent) -> execute -> (on failure) triage (agent)
+      -> either regenerate tests with feedback (self-repair loop) or write the report (agent).
 """
 
 from __future__ import annotations
@@ -34,7 +34,6 @@ class AgentState(TypedDict, total=False):
     triage: dict | None
     history: list[dict]
     report: str
-    suggestions: str
     errors: list[str]
 
 
@@ -85,23 +84,20 @@ Decide why it failed:
 - source_bugs: the tests ran properly and failures expose genuine defects in the project code.
 - environment: the toolchain or runtime is missing or broken (e.g. `node` or `mvn` not found,
   no network for installs) and rewriting tests cannot help.
-Be strict: only choose fix_tests when the test suite itself is wrong."""
+Before you decide, work out for each failing test what the documented behaviour really gives for its
+input. A test that expects something else is a wrong test, not a bug. Choose source_bugs only when at
+least one correct test fails."""
 
-ANALYZER_SYSTEM = """You are a test analysis expert. Summarise a test run as a clear markdown report:
+ANALYZER_SYSTEM = """You are a senior software developer and test analysis expert. Write a clear, concise
+markdown report on a test run:
 1. Overall status (one line, with an emoji: ✅ passed / ❌ failed / ⚠️ could not run).
 2. A small table: tests passed, failed, errored, skipped. Take numbers from the logs only;
    write "unknown" when the logs do not say. Never invent numbers.
-3. Each failing test with a one-line reason.
-4. If there were several attempts, one sentence on how the test suite was self-repaired.
-Be concise."""
-
-SUGGESTIONS_SYSTEM = """You are a senior software developer and mentor. Based on the source code,
-the generated tests and the test execution log, give actionable suggestions in markdown:
-- For each real failure: the likely root cause in the source code and a concrete fix
-  (with a short code snippet).
-- If the run could not execute, explain how to set up the environment.
-- Then up to five improvements to code quality, robustness or testability.
-Be encouraging, specific and brief. Do not repeat the full source code."""
+3. If there were several attempts, one sentence on how the test suite was self-repaired.
+4. Only when the run did not pass, a "Suggested fixes" section: for each real failure, the failing
+   tests, the likely root cause in the source code and a concrete fix (with a short code snippet).
+   If the run could not execute, explain how to set up the environment instead.
+Do not repeat the full source code."""
 
 
 # --------------------------------------------------------------------------- helpers
@@ -123,7 +119,7 @@ def _append_error(state: AgentState, message: str) -> list[str]:
 # --------------------------------------------------------------------------- nodes
 
 def load_project_node(state: AgentState) -> dict:
-    """Agent 1: unpack the upload safely and build the source context for the LLM."""
+    """Unpack the upload safely and build the source context for the LLM."""
     settings = get_settings()
     loaded = load_project(
         Path(state["upload_path"]),
@@ -146,7 +142,7 @@ def load_project_node(state: AgentState) -> dict:
 
 
 def generate_tests_node(state: AgentState) -> dict:
-    """Agent 2: detect the language and write a test suite plus a run command."""
+    """Agent 1: detect the language and write a test suite plus a run command."""
     attempt = state.get("attempt", 0) + 1
     human = f"Project source code:\n\n{state['project_context']}"
     if state.get("feedback"):
@@ -172,7 +168,7 @@ def generate_tests_node(state: AgentState) -> dict:
 
 
 def execute_tests_node(state: AgentState) -> dict:
-    """Agent 3: copy the real project, add the generated tests and run them."""
+    """Copy the real project, add the generated tests and run them."""
     settings = get_settings()
     plan = state.get("test_plan")
     attempt = state.get("attempt", 1)
@@ -209,14 +205,14 @@ def execute_tests_node(state: AgentState) -> dict:
 
 
 def triage_node(state: AgentState) -> dict:
-    """Agent 4: decide whether a failure is the tests' fault or a real bug."""
+    """Agent 2: decide whether a failure is the tests' fault or a real bug."""
     human = (
         f"Project source code (may be truncated):\n{truncate_middle(state['project_context'], 40_000)}"
         f"\n\nGenerated tests:\n{_plan_files_markdown(state.get('test_plan'))}"
         f"\n\nExecution log:\n{truncate_middle(state.get('execution_results', ''), 15_000)}"
     )
     try:
-        decision = llm.invoke_structured(TRIAGE_SYSTEM, human, TriageDecision, fast=True)
+        decision = llm.invoke_structured(TRIAGE_SYSTEM, human, TriageDecision)
     except Exception as exc:
         triage = {"verdict": "unknown", "reasoning": f"Triage failed: {exc}", "feedback": ""}
     else:
@@ -230,7 +226,7 @@ def triage_node(state: AgentState) -> dict:
 
 
 def analyze_report_node(state: AgentState) -> dict:
-    """Agent 5: turn raw logs into a readable markdown report."""
+    """Agent 3: explain the results and, when the run did not pass, suggest fixes."""
     plan = state.get("test_plan") or {}
     human = (
         f"Language: {plan.get('language', 'unknown')}  Framework: {plan.get('framework', '')}\n"
@@ -239,36 +235,16 @@ def analyze_report_node(state: AgentState) -> dict:
         f"Workflow errors: {json.dumps(state.get('errors', []))}\n\n"
         f"Final execution log:\n{state.get('execution_results', '')}"
     )
+    if not (state.get("execution") or {}).get("passed"):
+        human += (
+            f"\n\nSource code:\n{state['project_context']}\n\n"
+            f"Generated tests:\n{_plan_files_markdown(state.get('test_plan'))}"
+        )
     try:
         report = llm.invoke_text(ANALYZER_SYSTEM, human, fast=True)
     except Exception as exc:
         report = _fallback_report(state, exc)
     return {"report": report}
-
-
-def generate_suggestions_node(state: AgentState) -> dict:
-    """Agent 6: suggest fixes for failures and general improvements.
-
-    Works from the raw log rather than the report, so it runs in parallel with Agent 5.
-    """
-    execution = state.get("execution") or {}
-    if execution.get("passed"):
-        return {
-            "suggestions": "✅ All generated tests passed. No fixes needed: consider adding "
-            "these tests to your repository and running them in CI."
-        }
-    human = (
-        f"Source code:\n{state['project_context']}\n\n"
-        f"Generated tests:\n{_plan_files_markdown(state.get('test_plan'))}\n\n"
-        f"Triage: {json.dumps(state.get('triage'))}\n\n"
-        f"Workflow errors: {json.dumps(state.get('errors', []))}\n\n"
-        f"Execution log:\n{truncate_middle(state.get('execution_results', ''), 15_000)}"
-    )
-    try:
-        suggestions = llm.invoke_text(SUGGESTIONS_SYSTEM, human, temperature=0.4, fast=True)
-    except Exception as exc:
-        suggestions = f"*Suggestions could not be generated: {exc}*"
-    return {"suggestions": suggestions}
 
 
 def _fallback_report(state: AgentState, exc: Exception) -> str:

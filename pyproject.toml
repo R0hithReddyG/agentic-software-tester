@@ -37,6 +37,7 @@ packages = ["agentic_tester"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+pythonpath = ["."]  # so tests can import benchmarks/
 
 [tool.ruff]
 line-length = 110

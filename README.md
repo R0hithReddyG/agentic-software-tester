@@ -10,8 +10,8 @@ is the test wrong, or is the code wrong?**
 An LLM workflow built with [LangGraph](https://github.com/langchain-ai/langgraph) that writes unit
 tests, runs them, repairs its own broken tests, and reports real bugs with suggested fixes.
 
-> **First benchmark, on a free model:** 97 tests generated in 5 runs, 99% of them valid, 3 of 3 planted
-> bugs found, no false alarms, 19 seconds per run (median). [How it was measured](#benchmark).
+> **Benchmark on a free model:** 220 tests generated in 12 runs, 99.5% of them valid, 6 of 6 planted bugs
+> found, no false alarms, 27 seconds per run (median). [How it was measured](#benchmark).
 
 [Problem](#the-problem) · [Benchmark](#benchmark) · [Architecture](#architecture) ·
 [Usage](#usage-guide) · [Screenshots](#screenshots) · [Security](#security) · [Limitations](#limitations)
@@ -30,27 +30,28 @@ failed, rewrites its own broken tests (at most twice), and reports what is left 
 
 ## Benchmark
 
-First results, with a **free** model (`nvidia/nemotron-3-ultra-550b-a55b:free` on OpenRouter) on a
+Results with a **free** model (`nvidia/nemotron-3-ultra-550b-a55b:free` on OpenRouter) on a
 Windows laptop:
 
 | Metric | Result |
 |---|---|
-| Runs | 5 (3 with a bug, 2 correct) |
-| Bugs found and reported | 3 of 3 |
-| False alarms on correct code | 0 of 2 |
-| Tests generated | 97 |
-| Valid tests (pass on correct code) | 96 of 97 (99.0%) |
-| Time per run, median (min–max) | 19 s (12–36 s) |
-| Time writing tests, median | 10 s |
-| Runs that needed a test rewrite | 1 of 5 |
+| Runs | 12 (6 with a bug, 6 correct) |
+| Bugs found and reported | 6 of 6 |
+| False alarms on correct code | 0 of 6 |
+| Tests generated | 220 |
+| Valid tests (pass on correct code) | 219 of 220 (99.5%) |
+| Time per run, median (min–max) | 27 s (12–48 s) |
+| Time writing tests, median | 14 s |
+| Runs that needed a test rewrite | 2 of 12 |
 
 **How it is measured.** Each case is a small documented Python module that runs twice: once correct and
 once with a realistic, unmarked bug such as `>` instead of `>=`. The final test suite is then run
 against *both* versions. A bug counts as found only if triage reports a source bug **and** at least one
 test passes on the correct code but fails on the buggy code. The model never grades itself.
 
-**Read it with care.** This is a small sample of small, single-file modules. The free model's daily limit
-stopped it after 5 of the 12 planned runs, so treat it as a first signal, not a proven rate. Raw data:
+**Read it with care.** This is a small sample: six small, single-file Python modules, each run once per
+version, and a model's answers vary between runs. An earlier version gave false alarms on two of these
+modules, which led to a stricter triage step, so those two are not unseen data. Raw data:
 [`benchmarks/results.json`](benchmarks/results.json).
 
 Run it yourself (it skips finished runs; delete `results.json` to start again):

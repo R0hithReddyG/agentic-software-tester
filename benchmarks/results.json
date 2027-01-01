@@ -84,7 +84,123 @@
       "tests": 17,
       "valid_tests": 17,
       "tests_catching_bug": 3
+    },
+    {
+      "case": "lru_cache",
+      "buggy": false,
+      "seconds": 48.3,
+      "steps": {
+        "load_project": 0.0,
+        "generate_tests": 35.3,
+        "execute_tests": 11.4,
+        "analyze": 1.6
+      },
+      "attempts": 1,
+      "verdict": "passed",
+      "tests": 12,
+      "valid_tests": 12,
+      "tests_catching_bug": 2
+    },
+    {
+      "case": "bank",
+      "buggy": true,
+      "seconds": 34.6,
+      "steps": {
+        "load_project": 0.0,
+        "generate_tests": 18.4,
+        "execute_tests": 3.2,
+        "triage": 8.4,
+        "analyze": 4.6
+      },
+      "attempts": 1,
+      "verdict": "source_bugs",
+      "tests": 21,
+      "valid_tests": 21,
+      "tests_catching_bug": 1
+    },
+    {
+      "case": "bank",
+      "buggy": false,
+      "seconds": 14.1,
+      "steps": {
+        "load_project": 0.0,
+        "generate_tests": 11.2,
+        "execute_tests": 1.9,
+        "analyze": 1.0
+      },
+      "attempts": 1,
+      "verdict": "passed",
+      "tests": 18,
+      "valid_tests": 18,
+      "tests_catching_bug": 1
+    },
+    {
+      "case": "stats",
+      "buggy": true,
+      "seconds": 29.4,
+      "steps": {
+        "load_project": 0.0,
+        "generate_tests": 18.1,
+        "execute_tests": 2.9,
+        "triage": 5.6,
+        "analyze": 2.8
+      },
+      "attempts": 1,
+      "verdict": "source_bugs",
+      "tests": 14,
+      "valid_tests": 14,
+      "tests_catching_bug": 5
+    },
+    {
+      "case": "stats",
+      "buggy": false,
+      "seconds": 39.0,
+      "steps": {
+        "load_project": 0.0,
+        "generate_tests": 21.5,
+        "execute_tests": 5.4,
+        "triage": 10.3,
+        "analyze": 1.8
+      },
+      "attempts": 2,
+      "verdict": "passed",
+      "tests": 12,
+      "valid_tests": 12,
+      "tests_catching_bug": 4
+    },
+    {
+      "case": "paging",
+      "buggy": true,
+      "seconds": 42.7,
+      "steps": {
+        "load_project": 0.0,
+        "generate_tests": 28.5,
+        "execute_tests": 1.8,
+        "triage": 10.0,
+        "analyze": 2.4
+      },
+      "attempts": 1,
+      "verdict": "source_bugs",
+      "tests": 24,
+      "valid_tests": 24,
+      "tests_catching_bug": 4
+    },
+    {
+      "case": "paging",
+      "buggy": false,
+      "seconds": 16.1,
+      "steps": {
+        "load_project": 0.0,
+        "generate_tests": 13.1,
+        "execute_tests": 2.1,
+        "analyze": 0.9
+      },
+      "attempts": 1,
+      "verdict": "passed",
+      "tests": 22,
+      "valid_tests": 22,
+      "tests_catching_bug": 4
     }
   ],
-  "date": "2026-12-30"
+  "date": "2027-01-01"
 }
